@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m5-slow-io
+module: M5
+title: Slow I/O
+summary: Users say the database is slow, and the team blames the busy cache volume.
+topology: m5-slow-io.clab.yml
+telemetry: false
+ready:
+  timeout: 120s
+  probes:
+    - node: node
+      cmd: |-
+        test -f /run/mira/ready && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 4 ] && test "$(ms_target db)" = delay && grep -q 'beat=' /run/m5/db.stat && pgrep -x fio >/dev/null
+tasks:
+  - id: t1
+    title: Find the slow device
+  - id: t2
+    title: Make the database fast again
+checks:
+  - id: t1-device
+    task: t1
+    desc: the saved file names the slow device, its mount and its wait
+    node: node
+    cmd: sh /opt/lab/check-device.sh
+    expect:
+      number: {regex: '^device_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "Which device has the slow requests, not the most data? `iostat -x 1 5`: compare `w_await` and `%util` per device."
+      - |-
+        Map that dm-N to a name and mount point with `lsblk` and `dmsetup ls --tree`. Save its name, kernel name, mount and the `w_await` you saw.
+  - id: t2-await
+    task: t2
+    desc: writes to the database volume complete quickly
+    node: node
+    cmd: sh /opt/lab/check-await.sh /srv/db
+    expect:
+      number: {regex: '^w_await_ms=([0-9.]+)', op: "<", value: 30}
+    hints:
+      - "Something between the filesystem and the disk adds the wait. `dmsetup table <name>` shows each layer's target."
+      - |-
+        A device-mapper table can be swapped while the filesystem stays mounted (suspend, reload, resume). Work out which table that device should have instead.
+  - id: t2-same
+    task: t2
+    desc: same data on the same disk, and the database still works
+    node: node
+    cmd: sh /opt/lab/check-same.sh
+    expect:
+      number: {regex: '^same_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "The data must stay on the same device, and the database must work normally again, reads included."
+      - "Compare the major:minor under the volume (`dmsetup deps`) before and after your change, and watch that `/run/m5/db.stat` keeps counting."
+solution:
+  - task: t1
+    node: node
+    timeout: 30s
+    cmd: |-
+      . /usr/local/lib/mira-storage.sh; d=/dev/mapper/$(ms_id)-db; v=$(dmsetup table "${d##*/}" | awk '$3 == "delay" && $9 > 0 {print $9}'); [ -n "$v" ] || v=$(($(cat /run/mira-storage/m5/p1) / 1000)); printf 'device=%s\nkname=%s\nmount=/srv/db\nawait_ms=%s\n' "$d" "$(ms_sysname "$d")" "$v" > /root/results/m5-slow.txt; out=$(sh /opt/lab/check-device.sh 2>&1); echo "$out" | grep -q 'device_ok=1' || { echo "diag: $out"; cat /root/results/m5-slow.txt; iostat -dx 1 1; exit 1; }
+  - task: t2
+    node: node
+    timeout: 90s
+    cmd: |-
+      . /usr/local/lib/mira-storage.sh; n=$(ms_id)-db; l=$(ms_backing db); z=$(blockdev --getsz /dev/mapper/$n); ms_retable db "0 $z linear $l 0" >/dev/null || { echo "diag: retable failed"; dmsetup info $n; dmsetup table $n; exit 1; }; ok() { awk -v w="$w" 'BEGIN {exit !(w != "NA" && w != "" && w < 30)}'; }; for i in 1 2 3; do w=$(sh /opt/lab/check-await.sh /srv/db 2>/dev/null | sed 's/^w_await_ms=//'); ok && break; done; o=$(sh /opt/lab/check-same.sh 2>&1); ok && echo "$o" | grep -q 'same_ok=1' || { echo "diag: w_await_ms=$w $o"; dmsetup table $n; cat /run/m5/db.stat; exit 1; }
