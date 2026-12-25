@@ -10,29 +10,6 @@ usage() {
 	exit 2
 }
 
-disk_rm() {
-	_ms_checkname "$1" || return 1
-	n=$(_ms_full "$1")
-	img=$(ms_dir)/$1-l.img
-	[ -f "$img" ] || { ms_err "no disk '$1'"; return 1; }
-	if dmsetup info "$n" >/dev/null 2>&1; then
-		if ms_list | grep '^md ' | grep -qw "$(ms_sysname "/dev/mapper/$n")"; then
-			ms_err "disk '$1' is part of a RAID array"
-			return 1
-		fi
-		_ms_umount "$(ms_majmin "/dev/mapper/$n")"
-		_ms_unhold "/dev/mapper/$n"
-		i=0
-		while dmsetup info "$n" >/dev/null 2>&1; do
-			[ "$i" -lt 50 ] || { ms_err "disk '$1' is busy"; return 1; }
-			sleep 0.2
-			i=$((i + 1))
-		done
-	fi
-	if l=$(_ms_loopof "$img"); then _ms_unhold "$l"; fi
-	rm -f "$img"
-}
-
 show() {
 	echo "\$ $*"
 	"$@" 2>&1
@@ -42,7 +19,6 @@ show() {
 snapshot() {
 	mkdir -p /root/results
 	out=/root/results/snapshot.txt
-	id=$(ms_id)
 	{
 		show df -h
 		show df -i
@@ -56,9 +32,12 @@ snapshot() {
 			show dmsetup table "$n"
 		done
 		show cat /proc/mdstat
-		echo "\$ losetup -l"
-		losetup -l 2>&1 | grep -E "^NAME|$id"
-		echo
+		for n in $(ms_list | awk '$1 == "md" {print $3}'); do
+			show mdadm --detail "$n"
+		done
+		for n in $(ms_list | awk '$1 == "loop" {print $2}'); do
+			show losetup -l "$n"
+		done
 		show lsof +L1
 	} >"$out"
 	echo "wrote $out"
@@ -70,7 +49,7 @@ list) ms_list ;;
 disk)
 	case ${2:-} in
 	new) [ "$#" = 4 ] || usage; ms_disk "$3" "$4" ;;
-	rm) [ "$#" = 3 ] || usage; disk_rm "$3" ;;
+	rm) [ "$#" = 3 ] || usage; ms_rm "$3" ;;
 	*) usage ;;
 	esac
 	;;
