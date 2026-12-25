@@ -16,11 +16,12 @@ check() {
 	dev=$(cat "/sys/block/$m/dev")
 	writer_runs || { echo "the writer service is not running" >&2; return 1; }
 	# where the path really leads, and whether that is still the mount the writer opened its journal on
-	if [ "$(stat -c '%Hd:%Ld' /srv/raid/journal)" != "$dev" ] ||
-		[ "$(findmnt -rn -o ID -T /srv/raid/journal)" != "$(awk '/^mnt_id:/ {print $2}' "/proc/$pid/fdinfo/3")" ]; then
-		echo "/srv/raid is not the mount that was there at the start" >&2
-		return 1
-	fi
+	gone="/srv/raid is not the mount that was there at the start"
+	[ "$(stat -c '%Hd:%Ld' /srv/raid/journal)" = "$dev" ] || { echo "$gone" >&2; return 1; }
+	exec 4</srv/raid/journal
+	[ "$(awk '/^mnt_id:/ {print $2}' "/proc/$$/fdinfo/4")" = "$(awk '/^mnt_id:/ {print $2}' "/proc/$pid/fdinfo/3")" ] ||
+		{ echo "$gone" >&2; return 1; }
+	exec 4<&-
 	[ "$(grep -c . "$t/files.sum")" = 32 ] || return 1
 	# read past the page cache, so the bytes come from the array
 	while read -r sum name; do

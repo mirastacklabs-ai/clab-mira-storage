@@ -49,6 +49,8 @@ Ask: "A cable comes loose for a minute. What has to be copied when the disk come
 - `mdadm --stop` needs the filesystem unmounted (the writer keeps it busy) and takes it down; the checks then stay
   failed until `mira lab reset`.
 - The failed disk is `leg0` or `leg1`, picked at each start and at each reset.
+- Root can work out the failed disk from the files under `/run/mira-storage/m7/`. That is accepted: `/proc/mdstat`
+  shows it live anyway.
 - Killing the `ms-hold` processes makes this node look dead to other nodes' sweeps: its array and disks can be removed
   under it.
 - md arrays outlive the lab: a removed node's array stays in the VM until the next storage lab starts (its init sweeps
