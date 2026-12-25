@@ -1,0 +1,13 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Node init (run by tini).
+# shellcheck source=images/node/mira-storage.sh
+. /usr/local/lib/mira-storage.sh
+log=/var/log/mira-storage.log
+ms_id >/dev/null
+ms_sweep >>"$log" 2>&1
+trap 'ms_teardown >>"$log" 2>&1; exit 0' TERM INT
+while :; do
+	sleep 3600 &
+	wait $!
+done

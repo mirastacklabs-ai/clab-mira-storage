@@ -1,10 +1,12 @@
 # clab-mira-storage — Engineering Plan
 
 ## 1. Purpose
+
 Containerlab labs for Linux storage: block devices, filesystems, inodes,
 I/O performance, durability and RAID, taught by fixing faults.
 
 ## 2. Outcomes
+
 - Explain the storage stack: VFS → filesystem → block layer → device
 - Diagnose disk-full vs inode-full and deleted-but-open files
 - Measure and attribute slow I/O
@@ -12,6 +14,7 @@ I/O performance, durability and RAID, taught by fixing faults.
 - Operate and recover software RAID
 
 ## 3. Real vs Modelled
+
 | Real | Modelled / Limited |
 |---|---|
 | ext4/xfs, VFS, block layer, mdadm, device-mapper | Disks are loop devices backed by files |
@@ -19,10 +22,12 @@ I/O performance, durability and RAID, taught by fixing faults.
 | fio, iostat, lsof, debugfs | Power loss is emulated (dm-flakey drop_writes + umount) |
 
 ## 4. Depends On
+
 - mira-lab-core >= C2
 - VM kernel with `dm_delay`, `dm_flakey`, `dm_dust`, `raid1`, `raid456`, `loop` (**verify first — P0 finding**)
 
 ## 5. course.yaml
+
 ```yaml
 id: storage
 title: Linux Storage
@@ -34,6 +39,7 @@ telemetry: {exporters: [host], dashboards: dashboards/}
 ```
 
 ## 6. Lab Catalog
+
 | Folder | Module | Title | Level | Fault (topology `exec:`) | Key checks |
 |---|---|---|---|---|---|
 | m1-block-devices | M1 | Block devices & mounts | L1 | Unformatted loop device | Mounted at path; survives remount |
@@ -46,10 +52,12 @@ telemetry: {exporters: [host], dashboards: dashboards/}
 | m8-troubleshooting | M8 | Incident: DB stalls | L4 | m4 + m5 + full journal volume | Write latency below target |
 
 ## 7. Telemetry
+
 Host exporter: diskstats (await, util, queue), PSI io, fs usage + inodes, mdstat.
 Dashboards: `io-overview.json`, `filesystems.json`.
 
 ## 8. Milestones
+
 | Milestone | Scope | Exit criteria |
 |---|---|---|
 | G0 | **P0 finding: dm/loop/md modules in pinned VM kernel (arm64 + amd64)** | Written in docs/findings, go/no-go |
@@ -59,6 +67,7 @@ Dashboards: `io-overview.json`, `filesystems.json`.
 | G4 | m8 + instructor kit | — |
 
 ## 9. Risks
+
 | Risk | Mitigation |
 |---|---|
 | Modules missing from the pinned kernel | G0 before any lab work (same as p0-rdma-on-colima) |

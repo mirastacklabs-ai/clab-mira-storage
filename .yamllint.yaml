@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: Apache-2.0
+extends: default
+rules:
+  line-length: disable
+  truthy: {check-keys: false}
+  # the course style is `# SPDX` headers without `---`, and `{a: b}` flow maps
+  document-start: disable
+  # action pins carry their version as `uses: x@<sha> # vN`
+  comments: {min-spaces-from-content: 1}

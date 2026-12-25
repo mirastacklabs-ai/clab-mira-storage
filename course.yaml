@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: Apache-2.0
+id: storage
+title: Linux Storage
+version: 0.1.0
+core: ">=0.3.0"
+requires: [compute, memory]
+vm:
+  profile: default
+  modules: [loop, dm_delay, dm_flakey, raid1]
+teacher: teacher/instructions.md
+show_allowlist:
+  - "iostat"
+  - "pidstat"
+  - "vmstat"
+  - "ps"
+  - "pstree"
+  - "top"
+  - "free"
+  - "uptime"
+  - "ls"
+  - "cat /proc/*"

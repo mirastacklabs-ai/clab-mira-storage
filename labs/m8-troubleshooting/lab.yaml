@@ -1,0 +1,117 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m8-troubleshooting
+module: M8
+title: The database stalls
+summary: The order database stalls for seconds at a time, and nothing was deployed.
+topology: m8-troubleshooting.clab.yml
+telemetry: false
+ready:
+  timeout: 180s
+  probes:
+    - node: node
+      cmd: |-
+        test -f /run/mira/ready && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 6 ] && test -s /run/m8/slo && grep -q 'enospc=[1-9]' /run/m8/db.stat && test "$(ms_target db)" = delay && grep -q 'No space left' /var/log/m4-svc.log && ls -l "/proc/$(pgrep -o -x m4-svc)/fd" | grep -q '/var/log/db/app.log.1 (deleted)' && test "$(df --output=avail /var/log/db | tail -n1 | tr -d ' ')" -lt 64 && test "$(df --output=avail -k /srv/wal | tail -n1 | tr -d ' ')" -lt 1024
+tasks:
+  - id: t1
+    title: Find what fills the log volume
+  - id: t2
+    title: Find why every write is slow
+  - id: t3
+    title: Make room for the journal
+  - id: t4
+    title: Hold the SLO and report
+checks:
+  - id: t1-logs
+    task: t1
+    desc: the log volume has its space back and the shipper still logs
+    node: node
+    cmd: sh /opt/lab/check-logs.sh
+    expect:
+      number: {regex: '^logs_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "The database complains that it cannot write its log. How full is each volume, and does `du` agree with `df`?"
+      - |-
+        Look for open files that have no name (`lsof +L1`). Make their owner let go without restarting it.
+  - id: t2-await
+    task: t2
+    desc: writes to the database volume complete quickly
+    node: node
+    cmd: sh /opt/lab/check-await.sh /srv/db
+    expect:
+      number: {regex: '^w_await_ms=([0-9.]+)', op: "<", value: 30}
+    hints:
+      - "Commits are slow even when nothing fails. `iostat -x 1 3`: which device has requests that take long?"
+      - |-
+        Something between that filesystem and its disk adds the wait: `dmsetup table` shows each layer's target and what it sits on.
+  - id: t2-same
+    task: t2
+    desc: the database volume holds the same data on the same disk
+    node: node
+    cmd: sh /opt/lab/check-same.sh
+    expect:
+      number: {regex: '^same_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "The data must stay where it is: no copy to another volume, no new filesystem."
+      - "`dmsetup table` must show one line that passes every sector of the same loop device straight through, from sector 0."
+  - id: t3-wal
+    task: t3
+    desc: the journal has room and nothing without a backup is gone
+    node: node
+    cmd: sh /opt/lab/check-wal.sh
+    expect:
+      number: {regex: '^wal_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "The journal volume is full of segments. Which of them are already safe somewhere else?"
+      - "`cat /srv/wal/ARCHIVED` names the last backed-up segment."
+  - id: t4-db
+    task: t4
+    desc: the same database process is committing again
+    node: node
+    cmd: sh /opt/lab/check-db.sh
+    expect:
+      number: {regex: '^db_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "The database must recover by itself: restarting it is not a fix. Is it still the same process?"
+      - "It retries a failed transaction for ever. `cat /run/m8/db.stat` twice: which counter moves?"
+  - id: t4-slo
+    task: t4
+    desc: at least 90% of the last 120 seconds were good
+    node: node
+    cmd: sh /opt/lab/check-slo.sh
+    expect:
+      number: {regex: '^slo_good_pct=([0-9.]+)', op: ">=", value: 90}
+    hints:
+      - "The SLO needs two minutes of good samples: `cat /run/m8/slo`."
+      - |-
+        `/run/m8/slo.why` says what each bad sample failed: `commits`, `enospc` or `wait`. Once it stops growing, wait for `window_s` to reach 120 and the old bad samples to age out.
+  - id: t4-report
+    task: t4
+    desc: the incident report covers all three problems on a healthy server
+    node: node
+    cmd: sh /opt/lab/check-report.sh
+    expect:
+      number: {regex: '^report_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "A report is for a fixed incident: it counts only while the last 30 seconds are mostly good."
+      - "Name each of the three causes in its own `cause_N=` line, in words that say what was wrong with that volume."
+solution:
+  - task: t1
+    node: node
+    timeout: 45s
+    cmd: |-
+      kill -HUP "$(cat /var/log/db/m4-svc.pid)"; for i in 1 2 3 4 5 6; do o=$(sh /opt/lab/check-logs.sh 2>&1); echo "$o" | grep -q 'logs_ok=1' && exit 0; sleep 1; done; echo "diag: $o"; df -h /var/log/db; du -sh /var/log/db; ls -l /proc/$(cat /var/log/db/m4-svc.pid)/fd; exit 1
+  - task: t2
+    node: node
+    timeout: 90s
+    cmd: |-
+      . /usr/local/lib/mira-storage.sh; n=$(ms_id)-db; l=$(ms_backing db); z=$(blockdev --getsz /dev/mapper/$n); ms_retable db "0 $z linear $l 0" >/dev/null || { echo "diag: retable failed"; dmsetup info $n; dmsetup table $n; exit 1; }; ok() { awk -v w="$w" 'BEGIN {exit !(w != "NA" && w != "" && w < 30)}'; }; for i in 1 2 3; do a=$(sh /opt/lab/check-await.sh /srv/db 2>&1); w=$(echo "$a" | sed -n 's/.*w_await_ms=//p'); ok && break; done; o=$(sh /opt/lab/check-same.sh 2>&1); ok && echo "$o" | grep -q 'same_ok=1' || { echo "diag: $a $o"; dmsetup table $n; cat /run/m8/db.stat; exit 1; }
+  - task: t3
+    node: node
+    timeout: 45s
+    cmd: |-
+      a=$(cat /srv/wal/ARCHIVED); for f in /srv/wal/wal-*.seg; do s=${f##*/wal-}; [ "${s%.seg}" -gt "$a" ] || rm -f "$f"; done; for i in 1 2 3 4 5 6 7 8; do o=$(sh /opt/lab/check-wal.sh 2>&1); echo "$o" | grep -q 'wal_ok=1' && exit 0; sleep 1; done; echo "diag: $o ARCHIVED=$a"; df -h /srv/wal; ls /srv/wal | head; exit 1
+  - task: t4
+    node: node
+    timeout: 300s
+    cmd: |-
+      printf '%s\n' 'cause_1=deleted log file still open by m4-svc fills the log volume' 'cause_2=dm-delay adds 100 ms to every I/O on the db volume' 'cause_3=archived WAL segments were never removed from the journal volume' 'fix_1=SIGHUP makes m4-svc reopen its log' 'fix_2=reload the db table as linear' 'fix_3=remove the segments up to ARCHIVED' 'detected_by=df, du, lsof, iostat, dmsetup table, ls' > /root/results/m8-incident.txt; end=$(($(date +%s) + 260)); while [ "$(date +%s)" -lt "$end" ]; do s=$(sh /opt/lab/check-slo.sh 2>&1); r=$(sh /opt/lab/check-report.sh 2>&1); echo "$s" | sed -n 's/.*slo_good_pct=//p' | awk '{v = $1} END {exit !(v != "" && v != "NA" && v >= 90)}' && echo "$r" | grep -q 'report_ok=1' && exit 0; sleep 5; done; echo "diag: $s $r"; cat /run/m8/slo; uniq -c /run/m8/slo.ring; awk -v t=$(($(date +%s) - 120)) '$1 >= t {print $2}' /run/m8/slo.why | sort | uniq -c; cat /run/m8/db.stat; sh /opt/lab/check-await.sh /srv/db 2>&1; exit 1

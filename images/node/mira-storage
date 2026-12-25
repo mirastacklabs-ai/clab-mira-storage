@@ -1,0 +1,59 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Learner commands for the lab's disks.
+set -u
+# shellcheck source=images/node/mira-storage.sh
+. /usr/local/lib/mira-storage.sh
+
+usage() {
+	echo "usage: mira-storage id | list | disk new NAME SIZE_MIB | disk rm NAME | snapshot | teardown" >&2
+	exit 2
+}
+
+show() {
+	echo "\$ $*"
+	"$@" 2>&1
+	echo
+}
+
+snapshot() {
+	mkdir -p /root/results
+	out=/root/results/snapshot.txt
+	{
+		show df -h
+		show df -i
+		devs=$(ms_list | awk '$1 == "loop" {print $2} $1 == "dm" || $1 == "md" {print $3}')
+		# shellcheck disable=SC2086
+		[ -z "$devs" ] || show lsblk -o NAME,MAJ:MIN,SIZE,TYPE,FSTYPE,LABEL,MOUNTPOINTS $devs
+		show findmnt -t ext4
+		show ms_list
+		for n in $(ms_list | awk '$1 == "dm" {print $2}'); do
+			show dmsetup status "$n"
+			show dmsetup table "$n"
+		done
+		show cat /proc/mdstat
+		for n in $(ms_list | awk '$1 == "md" {print $3}'); do
+			show mdadm --detail "$n"
+		done
+		for n in $(ms_list | awk '$1 == "loop" {print $2}'); do
+			show losetup -l "$n"
+		done
+		show lsof +L1
+	} >"$out"
+	echo "wrote $out"
+}
+
+case ${1:-} in
+id) ms_id ;;
+list) ms_list ;;
+disk)
+	case ${2:-} in
+	new) [ "$#" = 4 ] || usage; ms_disk "$3" "$4" ;;
+	rm) [ "$#" = 3 ] || usage; ms_rm "$3" ;;
+	*) usage ;;
+	esac
+	;;
+snapshot) snapshot ;;
+teardown) ms_teardown ;;
+*) usage ;;
+esac

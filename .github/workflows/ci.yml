@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: Apache-2.0
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make lint DOCKER=docker LAB_CONTEXT=default
+
+  image:
+    name: image (${{ matrix.arch }})
+    needs: lint
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, arch: amd64}
+          - {os: ubuntu-24.04-arm, arch: arm64}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Load the kernel modules
+        run: sudo modprobe -a dm_delay dm_flakey raid1
+      - run: make image DOCKER=docker LAB_DOCKER=docker
+      - run: make image-smoke LAB_DOCKER=docker
+      - name: Save the image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          version=$(awk '$1 == "version:" {print $2}' course.yaml)
+          docker save "ghcr.io/mirastacklabs-ai/mira-storage-node:$version" | zstd -o "node-$ARCH.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: node-${{ matrix.arch }}
+          path: node-${{ matrix.arch }}.tar.zst
+          retention-days: 1
+          if-no-files-found: error
+
+  replay:
+    name: replay (${{ matrix.arch }})
+    needs: image
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, arch: amd64}
+          - {os: ubuntu-24.04-arm, arch: arm64}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: node-${{ matrix.arch }}
+      - name: Load the image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          zstd -dc "node-$ARCH.tar.zst" | docker load
+      - name: Load the kernel modules
+        run: sudo modprobe -a loop dm_delay dm_flakey raid1
+      # The runner host's udev and mdadm units would assemble or act on the lab's arrays, which share its kernel.
+      - name: Keep the runner's md tools off lab arrays
+        run: |
+          set -euo pipefail
+          for unit in mdmonitor.service mdmonitor-oneshot.timer mdcheck_start.timer mdcheck_continue.timer; do
+            sudo systemctl mask --now "$unit" || true
+          done
+          sudo mkdir -p /etc/udev/rules.d
+          # an empty file in /etc overrides the /usr/lib rule of the same name
+          sudo cp /dev/null /etc/udev/rules.d/64-md-raid-assembly.rules
+          sudo udevadm control --reload
+      - run: make dev-mira
+      - name: Verify every lab
+        shell: bash # pipefail
+        run: |
+          export MIRA_LAB_HOME="$RUNNER_TEMP/mira-home"
+          .dev/mira course add ./
+          .dev/mira lab verify --all --course storage --verbose 2>&1 | tee verify.log
+      # `lab verify` removes its nodes by force; nothing of theirs may be left in the runner's kernel. No sweep first:
+      # it would hide a leak.
+      - name: Leak check
+        if: always()
+        shell: bash # pipefail
+        run: |
+          { cat /proc/mdstat; make leak-check STRICT=1 LAB_DOCKER=docker; } 2>&1 | tee leak.log
+      - name: List containers and devices
+        if: failure()
+        run: |
+          docker ps -a
+          version=$(awk '$1 == "version:" {print $2}' course.yaml)
+          docker run --rm --privileged "ghcr.io/mirastacklabs-ai/mira-storage-node:$version" \
+            sh -c '. /usr/local/lib/mira-storage.sh; ms_list --all' | tee devices.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: verify-log-${{ matrix.arch }}
+          path: |
+            verify.log
+            leak.log
+            devices.log
