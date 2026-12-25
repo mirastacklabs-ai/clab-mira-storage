@@ -19,7 +19,6 @@ show() {
 snapshot() {
 	mkdir -p /root/results
 	out=/root/results/snapshot.txt
-	id=$(ms_id)
 	{
 		show df -h
 		show df -i
@@ -33,9 +32,12 @@ snapshot() {
 			show dmsetup table "$n"
 		done
 		show cat /proc/mdstat
-		echo "\$ losetup -l"
-		losetup -l 2>&1 | grep -E "^NAME|$id"
-		echo
+		for n in $(ms_list | awk '$1 == "md" {print $3}'); do
+			show mdadm --detail "$n"
+		done
+		for n in $(ms_list | awk '$1 == "loop" {print $2}'); do
+			show losetup -l "$n"
+		done
 		show lsof +L1
 	} >"$out"
 	echo "wrote $out"
