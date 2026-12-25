@@ -285,7 +285,7 @@
 
 ### 5. The fix
 
-- Suspend, reload a `linear` table, resume
+- Suspend, reload a `linear` table (a zero delay is not enough), resume
 - Same loop device, same filesystem
 - The database keeps running
 

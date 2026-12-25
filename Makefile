@@ -33,7 +33,7 @@ M8 := labs/m8-troubleshooting/files
 SYNC_M8 := m4-deleted-open-file:src/m4-svc.c m4-deleted-open-file:m4-rotate m5-slow-io:check-await.sh
 
 .DEFAULT_GOAL := help
-.PHONY: help lint lint-md lint-sh lint-yaml version-check contract-check sync-m8 sync-m8-check validate dev-mira \
+.PHONY: help lint lint-md lint-sh lint-yaml version-check contract-check sync-m8 sync-m8-check sync-rules sync-rules-check validate dev-mira \
         image image-smoke course.tar.gz verify leak-check leak-sweep tutor-smoke panel-smoke clean
 
 SMOKE = MIRA="$(MIRA)" LAB_CONTEXT=$(LAB_CONTEXT) LAB_DOCKER="$(LAB_DOCKER)" JQ="$(DOCKER) run --rm -i $(JQ_IMAGE)"
@@ -47,7 +47,7 @@ panel-smoke: dev-mira ## Check `mira lab panel` (port 13111) against the running
 help: ## Show this help
 	@awk 'BEGIN{FS=":.*## "} /^[a-zA-Z0-9_.-]+:.*## /{printf "  \033[36m%-15s\033[0m %s\n",$$1,$$2}' $(MAKEFILE_LIST)
 
-lint: lint-md lint-sh lint-yaml version-check contract-check sync-m8-check validate ## All checks
+lint: lint-md lint-sh lint-yaml version-check contract-check sync-m8-check sync-rules-check validate ## All checks
 
 lint-md: ## Lint Markdown
 	$(RUN) $(MDLINT_IMAGE) "**/*.md"
@@ -100,6 +100,28 @@ sync-m8-check: ## Fail if m8's copies drifted (skips source labs that are not th
 	  [ -d labs/$${p%%:*} ] || continue; \
 	  cmp labs/$${p%%:*}/files/$${p#*:} $(M8)/$${p#*:} || { echo "FAIL: $(M8)/$${p#*:} drifted: make sync-m8"; rc=1; }; \
 	done; exit $$rc
+
+# teacher/session-rules.md goes at the top of every labs/*/teacher.md, between these lines.
+RULES := teacher/session-rules.md
+
+# Sets $$new to what lab file $$f should hold, for each file, then runs $(1). No temporary files.
+define each_teacher
+@rc=0; for f in labs/*/teacher.md; do \
+  body="$$(awk '$$0 == "<!-- session-rules:begin -->" {skip = 1; next} \
+      skip {if ($$0 == "<!-- session-rules:end -->") {skip = 0; blank = 1}; next} \
+      blank {blank = 0; if ($$0 == "") next} \
+      {print} END {exit skip}' "$$f")" || { echo "FAIL: $$f has no session-rules:end line"; exit 1; }; \
+  new="$$(echo '<!-- session-rules:begin -->'; cat $(RULES); printf '<!-- session-rules:end -->\n\n%s' "$$body")"; \
+  $(1); \
+done; exit $$rc
+endef
+
+sync-rules: ## Put teacher/session-rules.md at the top of every labs/*/teacher.md
+	$(call each_teacher,printf '%s\n' "$$new" | cmp -s - "$$f" || { printf '%s\n' "$$new" > "$$f" && echo "$(RULES) -> $$f"; })
+
+sync-rules-check: ## Fail if a teacher.md lacks the session rules or drifted from them
+	@[ $$(wc -c < $(RULES)) -lt 2000 ] || { echo "FAIL: $(RULES) must stay under 2000 characters"; exit 1; }
+	$(call each_teacher,printf '%s\n' "$$new" | cmp -s - "$$f" || { echo "FAIL: $$f drifted from $(RULES): make sync-rules"; rc=1; })
 
 validate: dev-mira ## core's own validation of every lab
 	MIRA_LAB_HOME="$(LAB_HOME)/validate" MIRA_DOCKER_CONTEXT=$(LAB_CONTEXT) $(MIRA) --context $(LAB_CONTEXT) course add ./

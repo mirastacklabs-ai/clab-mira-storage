@@ -36,7 +36,7 @@ Checks: `t1-cause`, `t2-writes`, `t2-headroom`, `t2-queue`. Results: `m3-cause.t
 
 | Criterion | 1 | 2 | 3 |
 |---|---|---|---|
-| Diagnosis | Names what each volume ran out of | Shows `df -h` and `df -i` as the reason | Explains reserved blocks and the fixed inode count |
+| Diagnosis | Names what each volume ran out of, with the inode count | Shows `df -h` and `df -i` as the reason | Explains reserved blocks and the fixed inode count |
 | Fix | All four checks pass | Removes only stale data and says how that was decided | Proposes prevention (retention, mkfs sizing, alerts) |
 | Explanation | Says files need inodes as well as blocks | Says why the error is the same | Compares deleting with growing the volume |
 | Evidence | Results file present | Cites `du` output | Before and after `df` for both volumes |
@@ -58,7 +58,7 @@ Checks: `t1-device`, `t2-await`, `t2-same`. Results: `m5-slow.txt`.
 
 | Criterion | 1 | 2 | 3 |
 |---|---|---|---|
-| Diagnosis | Saves device, mount and write wait | Rules out the busy volume with numbers | Relates await, rate and queue size |
+| Diagnosis | Saves device, kernel name, mount and write wait | Rules out the busy volume with numbers | Relates await, rate and queue size |
 | Fix | Latency restored with data in place and database running | Explains suspend, reload, resume | Says what a copy or restart would have cost |
 | Explanation | Says one layer added delay | Says why throughput and `%util` mislead | Names other causes of real latency and how to tell them apart |
 | Evidence | Results file present | Cites `iostat -x` | Before and after `w_await` and the dm table |
