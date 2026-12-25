@@ -16,6 +16,11 @@ check() {
 	[ "$(stat -c '%Hd:%Ld' "$a")" = "$disk" ] ||
 		{ echo "$a is not the lab disk" >&2; return 1; }
 	root=$(born "$a")
+	# the start records date from the first seconds of the filesystem
+	for r in "$t/links" "$t/ver"; do
+		awk -v f="$(stat -c %.9Z "$r")" -v m="$root" 'BEGIN {exit !(m + 0 > 0 && f + 0 >= m + 0 && f - m < 10)}' ||
+			{ echo "$r is not as the lab start left it; run: mira lab reset" >&2; return 1; }
+	done
 	new=$a/releases/$(cat "$t/ver")
 	got=$(tr -d '\r' <"$f" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//; s|/*$||; /^$/d' | LC_ALL=C sort -u)
 	want=

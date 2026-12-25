@@ -40,7 +40,8 @@ the `ms-hold` processes: they keep the lab's disk alive.
 
 ## Task 1: Find the broken links
 
-Find every symlink under `/srv/app` that does not resolve. Do this before you repair anything. The release numbers
+Find the links that were broken at lab start: every symlink under `/srv/app` that does not resolve. Do this before you
+repair anything. The release numbers
 and the broken links differ from one lab start to the next.
 
 Save `/root/results/m2-broken.txt`: one absolute path per line, in any order.

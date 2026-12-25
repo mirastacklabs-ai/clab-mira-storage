@@ -11,7 +11,7 @@ name=chk-ledger
 # field $1 of a crash_count line $2
 field() { printf '%s\n' "$2" | sed -n "s/.* $1=\([0-9]*\).*/\1/p"; }
 
-# The entries the traced program acknowledged before a sync had put them on the disk. NA without any ack.
+# A count taken from the trace of the second run. NA without any ack.
 early_acks() {
 	LC_ALL=C awk -v ledger="$tmp/mnt/ledger.dat" -v mnt="$tmp/mnt" -v pipe="$tmp/pipe" '
 		function path(s) { return match(s, /^[a-z0-9_]+\([0-9]+<[^>]*>/) ? substr(s, index(s, "<") + 1, RLENGTH - index(s, "<") - 1) : "" }

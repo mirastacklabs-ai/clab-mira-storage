@@ -29,7 +29,7 @@ checks:
     hints:
       - "List the block devices with their sizes and what sits on what: `lsblk` and `lsblk -s`."
       - |-
-        The new disk is the 256 MiB device-mapper device with this node's prefix (`mira-storage id`) and no filesystem yet (`blkid` prints nothing for it). Note its path and its MAJ:MIN column.
+        Look among the 256 MiB device-mapper devices with this node's prefix (`mira-storage id`) for the one that nobody has set up yet. Note its path and its MAJ:MIN column.
   - id: t2-mounted
     task: t2
     desc: the new disk is mounted on /srv/data as ext4, labelled appdata

@@ -53,13 +53,19 @@ if [ ! -f "$t/ledger_ino" ]; then
 	printf 'v1.4.%s\n' "$n" >"$t/ver"
 	ms_majmin "$dev" >"$t/app_dev"
 	stat -c %i "$l" >"$t/ledger_ino"
-	root=$(stat -c %.9W "$a")
-	for p in "$l" "$a/current" "$a/logs" "$a/previous" "$a/$new/conf"/db.conf "$a/$new/conf"/secrets.conf \
-		"$a/$new/conf"/mail.conf; do
-		awk -v f="$(stat -c %.9W "$p")" -v m="$root" 'BEGIN {exit !(m + 0 > 0 && f + 0 >= m + 0 && f - m < 3)}' ||
-			echo "setup too slow or no birth times: $p born $(stat -c %.9W "$p"), disk $root; run: mira lab reset"
-	done >"$t/diag"
 	chmod 0400 "$t/links" "$t/ver" "$t/app_dev" "$t/ledger_ino"
+	root=$(stat -c %.9W "$a")
+	{
+		for p in "$l" "$a/current" "$a/logs" "$a/previous" "$a/$new/conf"/db.conf "$a/$new/conf"/secrets.conf \
+			"$a/$new/conf"/mail.conf; do
+			awk -v f="$(stat -c %.9W "$p")" -v m="$root" 'BEGIN {exit !(m + 0 > 0 && f + 0 >= m + 0 && f - m < 3)}' ||
+				echo "setup too slow or no birth times: $p born $(stat -c %.9W "$p"), disk $root; run: mira lab reset"
+		done
+		for p in "$t/links" "$t/ver"; do
+			awk -v f="$(stat -c %.9Z "$p")" -v m="$root" 'BEGIN {exit !(f + 0 >= m + 0 && f - m < 10)}' ||
+				echo "setup too slow: $p changed $(stat -c %.9Z "$p"), disk $root; run: mira lab reset"
+		done
+	} >"$t/diag"
 fi
 
 install -m 755 /opt/lab/m2-app /usr/local/bin/m2-app

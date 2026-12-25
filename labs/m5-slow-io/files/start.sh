@@ -31,7 +31,7 @@ if [ ! -f "$t/table.sum" ]; then
 	dd if=/dev/zero of=/srv/db/table.dat bs=1M seek=16 count=16 conv=notrunc status=none
 	sync -f /srv/db
 
-	ms=100
+	ms=$((80 + 20 * ($(od -An -N1 -tu1 /dev/urandom) % 4)))
 	loop=$(ms_backing db)
 	size=$(blockdev --getsz "$db")
 	ms_retable db "0 $size delay $loop 0 $ms $loop 0 $ms $loop 0 $ms" >/dev/null
@@ -39,11 +39,11 @@ if [ ! -f "$t/table.sum" ]; then
 	ms_majmin "$db" >"$t/db_majmin"
 	printf '%s\n' "$loop" >"$t/db_loop_majmin"
 	ms_majmin "$cache" >"$t/cache_majmin"
-	printf '%s\n' "$ms" >"$t/delay_ms"
+	printf '%s\n' "$((ms * 1000))" >"$t/p1"
 	blkid -p -s UUID -o value "$db" >"$t/db_uuid"
 	sum=$(head -c 16777216 /srv/db/table.dat | sha256sum)
 	printf '%s\n' "${sum%% *}" >"$t/table.sum"
-	chmod 0400 "$t/db_majmin" "$t/db_loop_majmin" "$t/cache_majmin" "$t/delay_ms" "$t/db_uuid" "$t/table.sum"
+	chmod 0400 "$t/db_majmin" "$t/db_loop_majmin" "$t/cache_majmin" "$t/p1" "$t/db_uuid" "$t/table.sum"
 fi
 
 pgrep -x m5-db >/dev/null ||
