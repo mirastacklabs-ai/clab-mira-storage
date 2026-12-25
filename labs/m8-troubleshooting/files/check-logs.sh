@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 # t1-logs: the log volume is in its place, its space has names again, and the same shipper writes its log.
-t=/run/mira-storage/m8
+# shellcheck source=labs/m8-troubleshooting/files/live.sh
+. /opt/lab/live.sh
 d=/var/log/db
 log=$d/app.log
 
@@ -10,7 +11,8 @@ pos() {
 }
 
 check() {
-	want=$(cat "$t/logs_majmin") || return 1
+	want=$(dm_dev logs)
+	[ -n "$want" ] || return 1
 	[ "$(stat -c '%Hd:%Ld' "$d")" = "$want" ] || { echo "$d is not on the log volume" >&2; return 1; }
 	used=$(df --output=used -B1M "$d" | tail -n1 | tr -d ' ')
 	seen=$(du -s -B1M -x "$d" | cut -f1)
@@ -19,16 +21,7 @@ check() {
 	pct=$(df --output=pcent "$d" | tail -n1 | tr -d ' %')
 	[ "$pct" -le 60 ] || { echo "$d is $pct% full" >&2; return 1; }
 
-	pid=$(cat "$t/svc_pid") || return 1
-	case $(readlink "/proc/$pid/exe") in
-	/usr/local/bin/m4-svc) ;;
-	*) echo "the shipper is not running" >&2; return 1 ;;
-	esac
-	[ "$(awk '{print $22}' "/proc/$pid/stat")" = "$(cat "$t/svc_starttime")" ] ||
-		{ echo "the shipper was restarted" >&2; return 1; }
-	case $(awk '{print $3}' "/proc/$pid/stat") in
-	Z | X | T | t) echo "the shipper is stopped" >&2; return 1 ;;
-	esac
+	pid=$(the_one m4-svc) || return 1
 	logfd=
 	for f in /proc/"$pid"/fd/*; do
 		l=$(readlink "$f")

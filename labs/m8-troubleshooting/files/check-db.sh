@@ -1,28 +1,23 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# t4-db: the database process from lab start runs and commits.
-t=/run/mira-storage/m8
+# t4-db: the database process from lab start runs and commits, with no write failing.
+# shellcheck source=labs/m8-troubleshooting/files/live.sh
+. /opt/lab/live.sh
+
+failed() { sed -n 's/.* enospc=\([0-9]*\) .*/\1/p' /run/m8/db.stat 2>/dev/null; }
 
 check() {
-	pid=$(cat "$t/db_pid") || return 1
-	[ "$(readlink "/proc/$pid/exe")" = /usr/local/bin/m8-db ] || { echo "the database is not running" >&2; return 1; }
-	[ "$(awk '{print $22}' "/proc/$pid/stat")" = "$(cat "$t/db_starttime")" ] ||
-		{ echo "the database was restarted" >&2; return 1; }
-	case $(awk '{print $3}' "/proc/$pid/stat") in
-	Z | X | T | t) echo "the database is stopped" >&2; return 1 ;;
-	esac
-	logfd=
-	for f in /proc/"$pid"/fd/*; do
-		case $(readlink "$f") in */db.log | */db.log*' (deleted)') logfd=${f##*/} ;; esac
-	done
-	[ -n "$logfd" ] || return 1
-	# one commit is one 64-byte log line: the file position is the kernel's own count
+	pid=$(the_one m8-db) || return 1
+	db_files "$pid" || return 1
+	# one commit is one 64-byte log line and 8 KiB written: the kernel's own counts
 	best=0
 	for _ in 1 2 3; do
-		a=$(awk '$1 == "pos:" {print $2}' "/proc/$pid/fdinfo/$logfd" 2>/dev/null)
+		progress "$pid" "$logfd"
+		p0=${p:-0} w0=${w:-0} b0=${b:-0} e0=$(failed)
 		sleep 2
-		b=$(awk '$1 == "pos:" {print $2}' "/proc/$pid/fdinfo/$logfd" 2>/dev/null)
-		n=$(((${b:-0} - ${a:-0}) / 64))
+		progress "$pid" "$logfd"
+		n=$(commits "$p0" "${p:-0}" "$w0" "${w:-0}")
+		{ [ "${b:-0}" -gt "$b0" ] && [ -n "$e0" ] && [ "$(failed)" = "$e0" ]; } || n=0
 		[ "$n" -lt 10 ] || return 0
 		[ "$n" -le "$best" ] || best=$n
 	done

@@ -65,8 +65,9 @@ The `m8-db` from lab start runs and writes at least 10 log lines of its `db.log`
 
 The last 120 one-second samples, at least 90% good; `NA` until the window is full, if the monitor from lab start is not
 running, if anything is mounted over `/run/m8`, or if a value of 90 or more does not match a live 3-second sample. A
-sample is good with at least 5 commits (read from the database's position in `db.log`), no new `enospc`, and at most
-`K` = 30 ms per write or flush (when there was any). `/run/m8/slo.why` gives the number measured for each failure.
+sample is good with at least 5 commits (the database's position in `db.log`, with 8 KiB written for each), an
+advancing heartbeat, no new `enospc`, and at most
+`K` = 50 ms per write or flush (when there was any). `/run/m8/slo.why` gives the number measured for each failure.
 
 | Real faults present | Good samples |
 |---|---|
@@ -76,8 +77,19 @@ sample is good with at least 5 commits (read from the database's position in `db
 | none | 120 of 120 |
 
 With the log or journal volume full, the failing conditions are `commits` and `enospc`; with only the delay, `wait`
-(and sometimes `commits`). On CI (earlier monitor, same thresholds) fixed runs were 97.5% good or better on both
-arches; the one amd64 runner with slow disk I/O (3 to 10 ms) had 3 bad seconds in about 2 minutes.
+(and sometimes `commits`).
+
+`K` = 50 ms comes from CI runs of both arches (5 runs of 12 samples per arch and variant, with `K` = 30):
+
+| | arm64 | amd64 |
+|---|---|---|
+| broken, `w_await_ms` | 102.86 to 105.05 | 102.86 to 105.05 |
+| fixed, `w_await_ms` | at most 0.25 | at most 0.25 |
+| fixed, per-second ms per I/O | at most 0.52 | spikes up to 22.35; bad seconds recorded 35 and 42 ms |
+
+The only fixed bad seconds were `wait` on amd64 runners, never too few commits (at least 9 of the last 10 good). 50 ms
+is at most half the best broken value and above the worst fixed one; a margin of 1.5 per sample is not reachable on
+amd64 runners (1.5 x 42 = 63). The total holds: fixed worst 97.5% against the 90% threshold, broken 0%.
 Ask: "Which of the three conditions still fails, and what does that leave?"
 
 ### t4-report
@@ -100,7 +112,14 @@ Ask: "How did you find the second fault once the first was fixed?"
 - `/proc/pressure/io` is for the whole VM, not this node alone.
 - `dmsetup suspend` without `--nolockfs` flushes the filesystem first, slowly here. A forgotten `resume` freezes the
   volume: `dmsetup resume <name>`.
-- A second copy of the monitor, or a restarted one, does not count: `t4-slo` reads `NA` until `mira lab reset`.
+- A second copy of the monitor or the database, or a restarted one, does not count: the checks fail until
+  `mira lab reset`.
+- A learner who has already fixed everything can forge the monitor's ring to skip the two-minute wait.
+- Accepted limits (the learner is root, D21):
+  - replacing the check scripts or tools (`/opt/lab`, `dmsetup`, `pgrep`) is not detected;
+  - a bind mount over files under `/proc` of a lab process is not detected;
+  - start records rewritten in the first 2 minutes of the node's life pass the pin;
+  - setting the VM's clock can move the times the start records are pinned to.
 
 ## If stuck
 

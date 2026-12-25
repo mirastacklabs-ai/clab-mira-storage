@@ -5,43 +5,52 @@
 #   enospc   no write failed for lack of space
 #   wait     writes and flushes of the database device took at most K ms on average (when there was any)
 # The last 120 samples are in /run/m8/slo.ring (1 good, 0 bad), the summary in /run/m8/slo, and every failed
-# condition, with the number measured, in /run/m8/slo.why.
-K=30
+# condition, with the number measured, in /run/m8/slo.why. Commits count only with 8 KiB written for each, and the
+# database's heartbeat must advance.
+# shellcheck source=labs/m8-troubleshooting/files/live.sh
+. /opt/lab/live.sh
+K=50
 d=/run/m8
-dev=$(cat /run/mira-storage/m8/db_majmin) || exit 1
+dev=$(dm_dev db)
 stat=/sys/dev/block/$dev/stat
-t=/run/mira-storage/m8
-pid=$(cat "$t/db_pid") || exit 1
-born=$(cat "$t/db_starttime") || exit 1
-logfd=
+pid=$(the_one m8-db) || exit 1
+born=$(awk '{print $22}' "/proc/$pid/stat")
+logfd=$(fd_on "$pid" '*/db.log' "$(dm_dev logs)") || exit 1
 ring=
 good=0
 n=0
 seen=0
 : >"$d/slo.why"
 
-# the database's position in db.log; empty when that process is not there
-position() {
-	pos=
-	read -r line 2>/dev/null <"/proc/$pid/stat" || return 0
-	# shellcheck disable=SC2086
-	set -- ${line##*) }
-	[ "${20}" = "$born" ] || return 0
-	if [ -z "$logfd" ]; then
-		for f in /proc/"$pid"/fd/*; do
-			case $(readlink "$f") in */db.log | */db.log' (deleted)') logfd=${f##*/} ;; esac
-		done
-	fi
-	while read -r key val; do
-		[ "$key" != pos: ] || pos=$val
-	done 2>/dev/null <"/proc/$pid/fdinfo/$logfd"
-}
-
+# the database's counters; the position is empty when that process is not there or is stopped
 snap() {
-	position
+	pos=
+	wch=0
+	if read -r line 2>/dev/null <"/proc/$pid/stat"; then
+		# shellcheck disable=SC2086
+		set -- ${line##*) }
+		case $1 in
+		T | t | Z | X) ;;
+		*)
+			if [ "${20}" = "$born" ]; then
+				while read -r key val; do
+					[ "$key" != pos: ] || pos=$val
+				done 2>/dev/null <"/proc/$pid/fdinfo/$logfd"
+				while read -r key val; do
+					[ "$key" != wchar: ] || wch=$val
+				done 2>/dev/null <"/proc/$pid/io"
+			fi
+			;;
+		esac
+	fi
 	e=
-	if read -r _ e _ <"$d/db.stat"; then e=${e#enospc=}; fi 2>/dev/null
+	beat=
+	if read -r _ e beat <"$d/db.stat"; then
+		e=${e#enospc=}
+		beat=${beat#beat=}
+	fi 2>/dev/null
 	case $e in *[!0-9]*) e= ;; esac
+	case $beat in *[!0-9]*) beat= ;; esac
 	read -r _ _ _ _ w _ _ wt _ _ _ _ _ _ _ f ft _ <"$stat"
 	ios=$((w + f))
 	ticks=$((wt + ft))
@@ -49,15 +58,19 @@ snap() {
 
 snap
 while sleep 1; do
-	pp=$pos pe=$e pi=$ios pt=$ticks
+	pp=$pos pw=$wch pb=$beat pe=$e pi=$ios pt=$ticks
 	snap
 	now=$(date +%s)
 	ok=1
-	commits=0
-	[ -z "$pos" ] || [ -z "$pp" ] || commits=$(((pos - pp) / 64))
-	if [ "$commits" -lt 5 ]; then
+	done5=0
+	[ -z "$pos" ] || [ -z "$pp" ] || done5=$(commits "$pp" "$pos" "$pw" "$wch")
+	if [ "$done5" -lt 5 ]; then
 		ok=0
-		echo "$now commits $commits" >>"$d/slo.why"
+		echo "$now commits $done5" >>"$d/slo.why"
+	fi
+	if [ -z "$beat" ] || [ -z "$pb" ] || [ "$beat" -le "$pb" ]; then
+		ok=0
+		echo "$now beat ${beat:-unread}" >>"$d/slo.why"
 	fi
 	if [ -z "$e" ] || [ -z "$pe" ] || [ "$e" != "$pe" ]; then
 		ok=0

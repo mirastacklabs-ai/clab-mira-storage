@@ -9,7 +9,11 @@ t=/run/mira-storage/m8
 l=/var/log/db
 mkdir -p /root/results /run/mira /run/m8 /srv/db /srv/wal "$l" "$t"
 
-started() { awk '{print $22}' "/proc/$1/stat"; }
+# record NAME PID: the start time of a lab process
+record() {
+	awk '{print $22}' "/proc/$2/stat" >"$t/start_$1"
+	chmod 0400 "$t/start_$1"
+}
 
 # volume DEV DIR [mkfs options]
 volume() {
@@ -33,16 +37,13 @@ if [ ! -f "$t/ready" ]; then
 	volume "$db" /srv/db
 	volume "$wal" /srv/wal
 	volume "$logs" "$l" -m 0
-	ms_majmin "$db" >"$t/db_majmin"
-	ms_backing db >"$t/db_loop_majmin"
-	ms_majmin "$wal" >"$t/wal_majmin"
-	ms_majmin "$logs" >"$t/logs_majmin"
 
 	dd if=/dev/urandom of=/srv/db/table.dat bs=1M count=16 status=none
 	dd if=/dev/zero of=/srv/db/table.dat bs=1M seek=16 count=16 conv=notrunc status=none
 	sync -f /srv/db
 	sum=$(head -c 16777216 /srv/db/table.dat | sha256sum)
 	printf '%s\n' "${sum%% *}" >"$t/table.sum"
+	chmod 0400 "$t/table.sum"
 
 	n=0
 	while :; do
@@ -62,7 +63,6 @@ if [ ! -f "$t/ready" ]; then
 		printf '%s\n' "$arch" >/srv/wal/ARCHIVED
 	}
 	sync -f /srv/wal
-	printf '%s\n' "$arch" >"$t/archived"
 	printf '%s\n' "$n" >"$t/last_seq"
 	i=$arch
 	: >"$t/unarchived.sum"
@@ -70,6 +70,7 @@ if [ ! -f "$t/ready" ]; then
 		i=$((i + 1))
 		(cd /srv/wal && sha256sum "$(printf 'wal-%08d.seg' "$i")") >>"$t/unarchived.sum"
 	done
+	chmod 0400 "$t/last_seq" "$t/unarchived.sum"
 
 	free=$(df --output=avail -k "$l" | tail -n1 | tr -d ' ')
 	fill=$(((free - 1024) / 1024))
@@ -82,8 +83,7 @@ if [ ! -f "$t/ready" ]; then
 		sleep 0.2
 	done
 	pid=$(cat "$l/m4-svc.pid")
-	printf '%s\n' "$pid" >"$t/svc_pid"
-	started "$pid" >"$t/svc_starttime"
+	record m4-svc "$pid"
 	sh /usr/local/bin/m4-rotate "$l"
 	echo "free after rotation: $(df --output=avail -k "$l" | tail -n1 | tr -d ' ') KiB" >>/var/log/m4-svc.log
 	fd=
@@ -102,7 +102,7 @@ if [ ! -f "$t/ready" ]; then
 		sleep 0.2
 	done
 
-	loop=$(cat "$t/db_loop_majmin")
+	loop=$(ms_backing db)
 	size=$(blockdev --getsz "$db")
 	ms=100
 	ms_retable db "0 $size delay $loop 0 $ms $loop 0 $ms $loop 0 $ms" >/dev/null
@@ -110,23 +110,21 @@ if [ ! -f "$t/ready" ]; then
 	setsid -f m8-db --data /srv/db --wal /srv/wal --log "$l/db.log" --stat /run/m8/db.stat \
 		</dev/null >>/var/log/m8-db.log 2>&1
 	i=0
-	until pid=$(pgrep -o -x m8-db) && [ -s /run/m8/db.stat ]; do
+	until pgrep -x m8-db >/dev/null && [ -s /run/m8/db.stat ]; do
 		i=$((i + 1))
 		[ "$i" -le 100 ] || { echo "the database did not start" >&2; cat /var/log/m8-db.log >&2; exit 1; }
 		sleep 0.2
 	done
-	printf '%s\n' "$pid" >"$t/db_pid"
-	started "$pid" >"$t/db_starttime"
+	record m8-db "$(pgrep -x m8-db)"
 	setsid -f sh /opt/lab/m8-slo.sh </dev/null >>/var/log/m8-slo.log 2>&1
 	i=0
-	until mon=$(pgrep -o -f '^sh /opt/lab/m8-slo\.sh') && [ -s /run/m8/slo ]; do
+	until [ -s /run/m8/slo ]; do
 		i=$((i + 1))
 		[ "$i" -le 100 ] || { echo "the monitor did not start" >&2; cat /var/log/m8-slo.log >&2; exit 1; }
 		sleep 0.2
 	done
-	printf '%s\n' "$mon" >"$t/slo_pid"
-	started "$mon" >"$t/slo_starttime"
-	chmod 0400 "$t"/*
+	mon=$(pgrep -o -f '^sh /opt/lab/m8-slo\.sh')
+	record monitor "$mon"
 	: >"$t/ready"
 fi
 

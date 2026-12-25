@@ -31,9 +31,9 @@ failed for lack of space) and `beat`.
 
 A monitor takes **one sample a second** from kernel counters. A sample is good when, in that second:
 
-- at least 5 transactions committed (`commits`: the database's position in `db.log` moved by 5 lines or more);
+- at least 5 transactions committed (`commits`: the database's position in `db.log` moved by 5 lines or more, with the data written to match, and its heartbeat advanced);
 - no write failed for lack of space (`enospc`);
-- the writes and flushes of the database device took at most 30 ms on average, from
+- the writes and flushes of the database device took at most 50 ms on average, from
   `/sys/block/<dm-N>/stat` (`wait`; judged whenever there was at least one).
 
 The SLO: **at least 90% of the last 120 samples are good.** `cat /run/m8/slo` shows the window, `/run/m8/slo.why`
