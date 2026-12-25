@@ -1,0 +1,28 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# The app: every second it reads its config, adds a ledger entry and writes a log line.
+a=/srv/app
+s=/run/m2/status
+mkdir -p /run/m2
+beat=0
+
+while :; do
+	beat=$((beat + 1))
+	err=none
+	for f in "$a/current/conf/app.conf" "$a/current/conf/db.conf" "$a/current/conf/secrets.conf"; do
+		cat "$f" >/dev/null 2>&1 || { [ "$err" != none ] || err=$f; }
+	done
+
+	l=$a/current/data/ledger
+	n=$(tail -n 1 "$l" 2>/dev/null | sed -n 's/^seq=\([0-9][0-9]*\)$/\1/p')
+	n=$((${n:-0} + 1))
+	{ printf 'seq=%s\n' "$n" >>"$l"; } 2>/dev/null || { [ "$err" != none ] || err=$l; }
+
+	log=$a/logs/app.log
+	{ printf 'beat=%s seq=%s\n' "$beat" "$n" >>"$log"; } 2>/dev/null || { [ "$err" != none ] || err=$log; }
+
+	ok=0
+	[ "$err" != none ] || ok=1
+	printf 'ok=%s beat=%s err=%s\n' "$ok" "$beat" "$err" >"$s.tmp" && mv "$s.tmp" "$s"
+	sleep 1
+done
