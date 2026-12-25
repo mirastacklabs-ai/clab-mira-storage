@@ -1,0 +1,63 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m6-fsync-durability
+module: M6
+title: fsync and durability
+summary: After a power cut the ledger had fewer entries than the clients were told were saved.
+topology: m6-fsync-durability.clab.yml
+telemetry: false
+ready:
+  timeout: 120s
+  probes:
+    - node: node
+      cmd: |-
+        test -f /run/mira/ready && test -x /usr/local/bin/m6-ledger && findmnt -n /srv/ledger >/dev/null && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 2 ]
+tasks:
+  - id: t1
+    title: Show that saved entries get lost
+  - id: t2
+    title: Make every saved entry survive
+checks:
+  - id: t1-loss
+    task: t1
+    desc: the saved numbers come from a run that lost entries
+    node: node
+    cmd: sh /opt/lab/check-loss.sh
+    expect:
+      number: {regex: '^loss_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "Run `m6-crash` and read its line: how many entries were acknowledged, and how many are still there?"
+      - "Save the `acked` and `lost` values of a run that lost entries."
+  - id: t2-durable
+    task: t2
+    desc: no acknowledged entry is lost in a power cut
+    node: node
+    timeout: 40s
+    cmd: sh /opt/lab/check-durable.sh
+    expect:
+      number: {regex: '^lost=([0-9]+)', op: "==", value: 0}
+    hints:
+      - |-
+        When did the program say "saved", and where was the data at that moment? Try `strace -f -e trace=write,fsync,fdatasync m6-ledger --dir /srv/ledger --acks /dev/null --count 3 --run 0`.
+      - |-
+        The data must be on the device before the ack is written, for each entry (the power can fail mid-run): look at what happens between `put_record()` and `ack()` in the source, then rebuild.
+  - id: t2-proof
+    task: t2
+    desc: your newest crash run of the rebuilt program lost nothing
+    node: node
+    cmd: sh /opt/lab/check-proof.sh
+    expect:
+      number: {regex: '^proof_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "Test the fixed program the same way you found the problem."
+      - "After the rebuild, run `m6-crash` again: the newest line must show `lost=0` for the program you just built."
+solution:
+  - task: t1
+    node: node
+    timeout: 60s
+    cmd: |-
+      [ "$(sh /opt/lab/check-loss.sh 2>/dev/null)" != loss_ok=1 ] || exit 0; b=/usr/local/bin/m6-ledger; o=/usr/local/share/m6/m6-ledger.orig; cur=; cmp -s "$b" "$o" || { cur=/run/m6/m6-ledger.cur; cp "$b" "$cur" && cp "$o" "$b"; }; out=$(m6-crash 2>&1); [ -z "$cur" ] || cp "$cur" "$b"; echo "$out"; a=$(echo "$out" | sed -n 's/.*acked=\([0-9]*\).*/\1/p'); l=$(echo "$out" | sed -n 's/.* lost=\([0-9]*\).*/\1/p'); printf 'acked=%s\nlost=%s\n' "$a" "$l" > /root/results/m6-loss.txt; [ -z "$cur" ] || m6-crash; c=$(sh /opt/lab/check-loss.sh 2>&1); [ "$c" = loss_ok=1 ] || { echo "diag: $c"; tail -n 3 /run/m6/crash.log; exit 1; }
+  - task: t2
+    node: node
+    timeout: 120s
+    cmd: |-
+      s=/root/m6-fsync-durability-src; f=$s/m6-ledger.c; grep -q 'fdatasync(fd)' "$f" || sed -i 's/^\([[:space:]]*\)ack(acks, run, seq);$/\1if (fdatasync(fd) != 0) { perror("fdatasync"); return 1; }\n&/' "$f"; d=; c=; out=$(make -f /usr/local/share/mira-storage/app.mk -C "$s" install 2>&1 && m6-crash 2>&1) && d=$(sh /opt/lab/check-durable.sh 2>/run/m6/solve.err) && [ "$d" = lost=0 ] && c=$(sh /opt/lab/check-proof.sh 2>&1) && [ "$c" = proof_ok=1 ] || { echo "diag: $out $d $c"; cat /run/m6/solve.err; grep -n 'ack(\|sync' "$f"; . /usr/local/lib/mira-storage.sh; ms_list; exit 1; }
