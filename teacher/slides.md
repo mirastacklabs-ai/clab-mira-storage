@@ -285,7 +285,7 @@
 
 ### 5. The fix
 
-- Suspend, reload a `linear` table, resume
+- Suspend, reload a `linear` table (a zero delay is not enough), resume
 - Same loop device, same filesystem
 - The database keeps running
 
@@ -298,7 +298,7 @@
 
 > Bridge: fast writes, but are they safe?
 
-## M6: fsync and durability
+## M6: Saved entries that vanish
 
 ### 1. Concept
 
@@ -337,7 +337,7 @@
 
 - `fdatasync` before the acknowledgement
 - Or `O_DSYNC`, or a batch synced before its acknowledgements
-- Test with the same crash
+- Keep `write()` or `pwrite()` for the ledger, and test with the same crash
 
 > Group commit: fewer syncs, later acknowledgements.
 
@@ -378,7 +378,7 @@
 ### 4. Diagnosis
 
 - Find this node's array
-- Find the faulty member
+- Find the faulty member: it differs per start
 - Note the state
 
 > `/proc/mdstat` also shows other nodes' arrays.
@@ -404,7 +404,7 @@
 
 - One symptom, several causes
 - Triage before theory
-- An objective says when you are done
+- An objective says when you are done: 90% good of 120 one-second samples
 
 > Do not name the causes on the slide or aloud.
 

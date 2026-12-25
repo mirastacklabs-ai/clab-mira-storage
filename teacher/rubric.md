@@ -36,7 +36,7 @@ Checks: `t1-cause`, `t2-writes`, `t2-headroom`, `t2-queue`. Results: `m3-cause.t
 
 | Criterion | 1 | 2 | 3 |
 |---|---|---|---|
-| Diagnosis | Names what each volume ran out of | Shows `df -h` and `df -i` as the reason | Explains reserved blocks and the fixed inode count |
+| Diagnosis | Names what each volume ran out of, with the inode count | Shows `df -h` and `df -i` as the reason | Explains reserved blocks and the fixed inode count |
 | Fix | All four checks pass | Removes only stale data and says how that was decided | Proposes prevention (retention, mkfs sizing, alerts) |
 | Explanation | Says files need inodes as well as blocks | Says why the error is the same | Compares deleting with growing the volume |
 | Evidence | Results file present | Cites `du` output | Before and after `df` for both volumes |
@@ -58,7 +58,7 @@ Checks: `t1-device`, `t2-await`, `t2-same`. Results: `m5-slow.txt`.
 
 | Criterion | 1 | 2 | 3 |
 |---|---|---|---|
-| Diagnosis | Saves device, mount and write wait | Rules out the busy volume with numbers | Relates await, rate and queue size |
+| Diagnosis | Saves device, kernel name, mount and write wait | Rules out the busy volume with numbers | Relates await, rate and queue size |
 | Fix | Latency restored with data in place and database running | Explains suspend, reload, resume | Says what a copy or restart would have cost |
 | Explanation | Says one layer added delay | Says why throughput and `%util` mislead | Names other causes of real latency and how to tell them apart |
 | Evidence | Results file present | Cites `iostat -x` | Before and after `w_await` and the dm table |
@@ -67,7 +67,7 @@ Checks: `t1-device`, `t2-await`, `t2-same`. Results: `m5-slow.txt`.
 
 Checks: `t1-loss`, `t2-durable`, `t2-proof`. Results: `m6-loss.txt`.
 
-Read the source: a single sync at exit can pass the checks but acknowledges before the data is durable; score Fix at most 1. <!-- confirm against the built lab -->
+`t2-durable` fails a sync after the acknowledgement and a single sync at exit (both `lost=95`). It also fails, by design, `mmap` with `msync`, `io_uring` and AIO: the ledger must be written with `write()` or `pwrite()`.
 
 | Criterion | 1 | 2 | 3 |
 |---|---|---|---|
@@ -80,11 +80,9 @@ Read the source: a single sync at exit can pass the checks but acknowledges befo
 
 Checks: `t1-failed`, `t2-clean`, `t2-data`, `t3-bitmap`. Results: `m7-raid.txt`.
 
-<!-- confirm against the built lab -->
-
 | Criterion | 1 | 2 | 3 |
 |---|---|---|---|
-| Diagnosis | Saves array, failed member and state | Reads `/proc/mdstat` and `mdadm --detail` | Explains why the service did not notice |
+| Diagnosis | Saves array, failed member (random per start) and state | Reads `/proc/mdstat` and `mdadm --detail` | Explains why the service did not notice |
 | Fix | Clean two-member array, data intact, bitmap added | Never unmounts, checks data afterwards | Plans the order and what could go wrong at each step |
 | Explanation | Says redundancy was lost | Separates rebuild from resync | Explains the bitmap and why RAID is not a backup |
 | Evidence | Results file present | `mdstat` during recovery | Detail before and after, bitmap location |
@@ -93,11 +91,9 @@ Checks: `t1-failed`, `t2-clean`, `t2-data`, `t3-bitmap`. Results: `m7-raid.txt`.
 
 Checks: `t1-logs`, `t2-await`, `t2-same`, `t3-wal`, `t4-db`, `t4-slo`, `t4-report`. Results: `m8-incident.txt`.
 
-<!-- confirm against the built lab -->
-
 | Criterion | 1 | 2 | 3 |
 |---|---|---|---|
 | Diagnosis | Finds all three causes | Names the tool that showed each | Shows what was ruled out and the order of attack |
-| Fix | All checks pass, database never restarted | Verifies each fix before the next | Explains the risk each shortcut carried |
+| Fix | All checks pass (SLO 90% of 120 samples), database never restarted | Verifies each fix before the next | Explains the risk each shortcut carried |
 | Explanation | Report names the three faults | Each cause is a mechanism, not a symptom | Adds prevention or alerting for each |
 | Evidence | Report file present | `detected_by` matches what was done | Timeline with measurements before and after |
