@@ -378,7 +378,7 @@
 ### 4. Diagnosis
 
 - Find this node's array
-- Find the faulty member
+- Find the faulty member: it differs per start
 - Note the state
 
 > `/proc/mdstat` also shows other nodes' arrays.
@@ -404,7 +404,7 @@
 
 - One symptom, several causes
 - Triage before theory
-- An objective says when you are done
+- An objective says when you are done: 90% good of 120 one-second samples
 
 > Do not name the causes on the slide or aloud.
 
