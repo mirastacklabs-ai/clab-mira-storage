@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m7-raid
+module: M7
+title: RAID degrade and rebuild
+summary: Monitoring says the file server's RAID is degraded, and nobody has looked at it yet.
+topology: m7-raid.clab.yml
+telemetry: false
+ready:
+  timeout: 150s
+  probes:
+    - node: node
+      cmd: |-
+        test -f /run/mira/ready && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 4 ] && . /opt/lab/array.sh && array_ok && [ "$(cat /sys/block/$m/md/degraded)" = 1 ] && p=$(cat $t/writer_pid) && grep -q m7-writer /proc/$p/cmdline && ! grep -q '^State:.T' /proc/$p/status
+tasks:
+  - id: t1
+    title: Find the failed disk
+  - id: t2
+    title: Replace the disk and rebuild
+  - id: t3
+    title: Make the next rebuild fast
+checks:
+  - id: t1-failed
+    task: t1
+    desc: the saved file names the array, its failed member and its state
+    node: node
+    cmd: sh /opt/lab/check-failed.sh
+    expect:
+      number: {regex: '^failed_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - |-
+        `cat /proc/mdstat` shows every array of the VM, without names; `ls -l /dev/md/` shows which one carries this node's id (`mira-storage id`).
+      - |-
+        `mdadm --detail <array>` lists each member with its state; save the array, the member marked faulty, and the state.
+  - id: t2-clean
+    task: t2
+    desc: the array has two healthy members again and nothing left to sync
+    node: node
+    cmd: sh /opt/lab/check-clean.sh
+    expect:
+      number: {regex: '^clean_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "A faulty member has to leave the array before a replacement takes its place."
+      - |-
+        `mdadm <array> --remove <failed>`, then make a new disk with `mira-storage disk new` and `--add` it. Watch `cat /proc/mdstat` until the recovery ends.
+  - id: t2-data
+    task: t2
+    desc: /srv/raid stayed mounted, its files are intact and still written to
+    node: node
+    timeout: 20s
+    cmd: sh /opt/lab/check-data.sh
+    expect:
+      number: {regex: '^data_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "The array kept serving the filesystem while degraded: there is no need to unmount it."
+      - "Check that /srv/raid is still the same mount and that the writer's journal keeps growing."
+  - id: t3-bitmap
+    task: t3
+    desc: the array records which regions change while a member is away
+    node: node
+    cmd: sh /opt/lab/check-bitmap.sh
+    expect:
+      regex: '^bitmap=[+-][0-9]+$'
+    hints:
+      - "A write-intent bitmap records which regions changed while a member was away."
+      - |-
+        `mdadm --grow` can add one to a running array; read `/sys/block/<md>/md/bitmap/location` afterwards.
+solution:
+  - task: t1
+    node: node
+    cmd: |-
+      . /opt/lab/array.sh; array_ok || exit 1; d=/dev/mapper/$(mira-storage id)-leg1; for s in /sys/block/$m/md/dev-*; do grep -q faulty $s/state && d=/dev/mapper/$(cat $s/block/dm/name); done; mkdir -p /root/results; printf 'array=/dev/%s\nfailed=%s\nstate=degraded\n' "$m" "$d" > /root/results/m7-raid.txt; out=$(sh /opt/lab/check-failed.sh 2>&1); echo "$out" | grep -q 'failed_ok=1' || { echo "diag: $out"; cat /root/results/m7-raid.txt; mdadm --detail /dev/$m 2>&1; exit 1; }
+  - task: t2
+    node: node
+    timeout: 180s
+    cmd: |-
+      . /usr/local/lib/mira-storage.sh; . /opt/lab/array.sh; array_ok || exit 1; md=/dev/$m; old=/dev/mapper/$(mira-storage id)-leg1; k=$(ms_sysname "$old"); if [ -e /sys/block/$m/md/dev-$k ]; then grep -q faulty /sys/block/$m/md/dev-$k/state || mdadm $md --fail $old 2>&1; i=0; until err=$(mdadm $md --remove $old 2>&1); do i=$((i+1)); [ $i -lt 20 ] || { echo "diag: remove: $err"; mdadm --detail $md; exit 1; }; sleep 0.5; done; fi; n=$(mira-storage disk new leg2 128) || { echo "diag: no new disk"; ms_list; exit 1; }; [ -e /sys/block/$m/md/dev-$(ms_sysname "$n") ] || err=$(mdadm $md --add "$n" 2>&1) || { echo "diag: add: $err"; mdadm --detail $md; exit 1; }; i=0; until [ "$(cat /sys/block/$m/md/degraded)" = 0 ] && [ "$(cat /sys/block/$m/md/sync_action)" = idle ]; do i=$((i+1)); [ $i -lt 150 ] || break; sleep 1; done; out=$(sh /opt/lab/check-clean.sh 2>&1; sh /opt/lab/check-data.sh 2>&1); echo "$out" | grep -q 'clean_ok=1' || { echo "diag: $out"; cat /proc/mdstat; mdadm --detail $md; ms_list; exit 1; }
+  - task: t3
+    node: node
+    timeout: 60s
+    cmd: |-
+      . /opt/lab/array.sh; array_ok || exit 1; err=; sh /opt/lab/check-bitmap.sh | grep -qE '^bitmap=[+-][0-9]+$' || err=$(mdadm --grow /dev/$m --bitmap=internal 2>&1); i=0; until sh /opt/lab/check-bitmap.sh | grep -qE '^bitmap=[+-][0-9]+$'; do i=$((i+1)); [ $i -lt 30 ] || { echo "diag: $err"; mdadm --detail /dev/$m; exit 1; }; sleep 1; done

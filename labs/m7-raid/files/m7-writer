@@ -1,0 +1,7 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Appends a timestamp to the data volume every second.
+while :; do
+	printf 'ts=%s\n' "$(date +%s)" >>/srv/raid/journal && sync -f /srv/raid/journal
+	sleep 1
+done
