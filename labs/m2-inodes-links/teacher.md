@@ -20,7 +20,10 @@
 The saved paths, as a set, must be the three dangling links of this start, each still a symlink on the lab disk. A link
 made at start (by its own birth time) must still hold its recorded target; `current`, `logs` and a relative `conf/`
 target count as broken. Target files are not looked at, so editing a file under `shared/` changes nothing. The release
-number and which `conf/` link is broken are random per start.
+number and which `conf/` link is broken are random per start. The records of the start (under `/run`) must have their
+change time (ctime) within 10 s of the filesystem's birth, so rewriting them, or mounting over them, fails the check.
+There are only 3 possible answers (which `conf/` link), so a learner passes in at most 3 guesses: ask them to show how
+they found the links.
 Measured on arm64: `broken_ok=0` before, `broken_ok=1` after.
 Ask: "What does a symlink hold, and when is it followed?"
 
@@ -50,7 +53,8 @@ Ask: "If two names are one file, where does a line written through one of them s
 - `ln -sf target current` without `-n` creates a link inside the directory `current` leads to.
 - The app's line number restarts from whatever ledger it reads, so after a wrong-direction `ln -f` the numbers look
   plausible while lines are gone. That loses the newer inode: `mira lab reset`.
-- A learner who saves the t1 list after repairing gets an empty list: the three paths can still be written by hand.
+- Fixing `current` or `logs` before saving the list leaves them out of `find`'s output, and t1 fails; the reason goes to
+  stderr. A learner who saves the list after all repairs gets an empty one. The three paths can still be written by hand.
 - Before the repair both ledger names have link count 1, so `ln -f` removes the only name of the file it replaces. In
   the wrong direction both names then show count 2 and the newer lines are lost: `mira lab reset`.
 
@@ -62,7 +66,8 @@ Ask: "If two names are one file, where does a line written through one of them s
 
 ## Tutor commands
 
-`show` cannot run `ls`, `find` or `stat` on `/srv/app`, and `mira-storage snapshot` does not list symlinks: ask the
+`show` runs `ls` only on `/root/results`, not on `/srv/app`, and cannot run `find` or `stat`; `mira-storage snapshot`
+does not list symlinks. Ask the
 learner to paste `ls -l` or `ls -li` output.
 
 - `ps -eo pid,comm`
