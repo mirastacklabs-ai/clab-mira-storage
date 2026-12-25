@@ -9,9 +9,10 @@ The plan and the lab briefs are in `docs/plans/`. The lab contract in the plan b
 - Labs run only on the docker context `colima-mira-storage`; lint and image builds use `colima`. Every `mira` call
   must have `MIRA_DOCKER_CONTEXT=colima-mira-storage` exported or `--context colima-mira-storage` passed: without it,
   mira can pick another course's VM.
-- At most two labs of this course run on the VM at once. Take a slot before `lab start` or `lab verify`
-  (`mkdir <main checkout>/.dev/vm-slot-1` or `vm-slot-2`, your name in the sibling file `.dev/vm-slot-N.owner`) and
-  release it with `rmdir` after `lab stop` and a clean leak check.
+- At most two labs of this course run on the VM at once. Slots are files in `<main checkout>/.dev/`, renamed and
+  never deleted. Before `lab start` or `lab verify`, take one with
+  `mv .dev/vm-slot-1.free .dev/vm-slot-1.taken-<name>` (or `vm-slot-2`; `mv` fails when it is taken). Release it after
+  `lab stop` and a clean leak check with `mv .dev/vm-slot-1.taken-<name> .dev/vm-slot-1.free`.
 - Create loop, dm and md devices only through the helper (`ms_*` in `images/node/mira-storage.sh`).
 - Stage files by name and sign off commits (`git commit -s`).
 - Shared files (`images/`, `scripts/`, `Makefile`, `course.yaml`, `.github/`, root docs) change through the course
@@ -46,7 +47,8 @@ Never pass `--name` to `mira lab start`: the default name keeps containers uniqu
 
 Loop, dm and md devices live in the VM's kernel, not in the lab node, and `mira` removes nodes by force. The helper
 therefore keeps each loop and dm device open with an `ms-hold` process and marks it for removal when it is closed, so
-it goes away with the node. An md array cannot do that: the next node to start stops arrays of dead nodes.
+it goes away with the node. An md array cannot do that, and neither can a loop attached by hand: the next node to start
+removes those of dead nodes ([findings](docs/findings/t0-devices.md)).
 
 - `make leak-check` lists devices whose node is gone and fails if there are any. `STRICT=1` also fails on devices of
   running nodes (use it when no lab should be running).
