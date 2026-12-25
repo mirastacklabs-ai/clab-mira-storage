@@ -39,6 +39,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Load the kernel modules
+        run: sudo modprobe -a dm_delay dm_flakey raid1
       - run: make image DOCKER=docker LAB_DOCKER=docker
       - run: make image-smoke LAB_DOCKER=docker
       - name: Save the image
@@ -59,7 +61,7 @@ jobs:
     name: replay (${{ matrix.arch }})
     needs: image
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -88,15 +90,19 @@ jobs:
           export MIRA_LAB_HOME="$RUNNER_TEMP/mira-home"
           .dev/mira course add ./
           .dev/mira lab verify --all --course storage --verbose 2>&1 | tee verify.log
-      # `lab verify` kills nodes, which the kernel cannot clean up for md arrays: stop those, then nothing may be left.
+      # `lab verify` removes its nodes by force; nothing of theirs may be left in the runner's kernel. No sweep first:
+      # it would hide a leak.
       - name: Leak check
         if: always()
-        run: |
-          set -euo pipefail
-          make reap leak-check LAB_DOCKER=docker 2>&1 | tee leak.log
-      - name: List containers
+        shell: bash # pipefail
+        run: make leak-check STRICT=1 LAB_DOCKER=docker 2>&1 | tee leak.log
+      - name: List containers and devices
         if: failure()
-        run: docker ps -a
+        run: |
+          docker ps -a
+          version=$(awk '$1 == "version:" {print $2}' course.yaml)
+          docker run --rm --privileged "ghcr.io/mirastacklabs-ai/mira-storage-node:$version" \
+            sh -c '. /usr/local/lib/mira-storage.sh; ms_list --all' | tee devices.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
@@ -104,3 +110,4 @@ jobs:
           path: |
             verify.log
             leak.log
+            devices.log
