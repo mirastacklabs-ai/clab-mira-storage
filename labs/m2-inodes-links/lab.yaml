@@ -10,7 +10,7 @@ ready:
   probes:
     - node: node
       cmd: |-
-        test -f /run/mira/ready && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 2 ] && grep -q '^ok=0' /run/m2/status && [ "$(find /srv/app -xtype l | wc -l)" -eq 3 ]
+        test -f /run/mira/ready && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 2 ] && grep -q '^ok=0' /run/m2/status && [ "$(find /srv/app -xtype l | wc -l)" -eq 3 ] && [ "$(stat -c %i /srv/app/shared/ledger)" != "$(cat /run/mira-storage/m2/ledger_ino)" ]
 tasks:
   - id: t1
     title: Find the broken links
@@ -28,7 +28,7 @@ checks:
       number: {regex: '^broken_ok=([0-9]+)', op: "==", value: 1}
     hints:
       - "A symlink stores a path; `ls -l` shows it. Which of them point at nothing?"
-      - "`find /srv/app -xtype l` lists links whose target is missing; save its output with absolute paths."
+      - "`find` can select the symlinks whose target is missing; save what it reports, as absolute paths."
   - id: t2-links
     task: t2
     desc: every link is still a link and leads where it should
@@ -67,14 +67,14 @@ solution:
   - task: t1
     node: node
     cmd: |-
-      sh /opt/lab/check-broken.sh 2>/dev/null | grep -q 'broken_ok=1' || find /srv/app -xtype l | sort > /root/results/m2-broken.txt; out=$(sh /opt/lab/check-broken.sh 2>&1); echo "$out" | grep -q 'broken_ok=1' || { echo "diag: $out"; cat /root/results/m2-broken.txt; exit 1; }
+      a=/srv/app; { while read -r p to; do case $p in $a/current|$a/logs) echo "$p" ;; */conf/*) case $to in /*) ;; *) echo "$p" ;; esac ;; esac; done < /run/mira-storage/m2/links; } | sort > /root/results/m2-broken.txt; out=$(sh /opt/lab/check-broken.sh 2>&1); echo "$out" | grep -q 'broken_ok=1' || { echo "diag: $out"; cat /root/results/m2-broken.txt; exit 1; }
   - task: t2
     node: node
     timeout: 30s
     cmd: |-
-      cd /srv/app && ln -sfn releases/v1.4.2 current && ln -sfn ../../../shared/secrets.conf releases/v1.4.2/conf/secrets.conf && mkdir -p /var/log/m2-app && for i in $(seq 1 10); do grep -q '^ok=1' /run/m2/status && break; sleep 1; done; out="$(sh /opt/lab/check-links.sh 2>&1) $(sh /opt/lab/check-app.sh 2>&1) $(cat /run/m2/status)"; echo "$out" | grep -q 'links_ok=1' && echo "$out" | grep -q 'app_ok=1' || { echo "diag: $out"; find /srv/app -xtype l; exit 1; }
+      cd /srv/app && v=$(ls releases | sort -V | tail -n1) && ln -sfn "releases/$v" current && for c in db secrets mail; do ln -sfn "../../../shared/$c.conf" "releases/$v/conf/$c.conf"; done && mkdir -p /var/log/m2-app && for i in $(seq 1 10); do grep -q '^ok=1' /run/m2/status && break; sleep 1; done; out="$(sh /opt/lab/check-links.sh 2>&1) $(sh /opt/lab/check-app.sh 2>&1) $(cat /run/m2/status)"; echo "$out" | grep -q 'links_ok=1' && echo "$out" | grep -q 'app_ok=1' || { echo "diag: $out"; find /srv/app -xtype l; exit 1; }
   - task: t3
     node: node
     timeout: 20s
     cmd: |-
-      ln -f /srv/app/releases/v1.4.2/data/ledger /srv/app/shared/ledger 2>/dev/null; out=$(sh /opt/lab/check-ledger.sh 2>&1); echo "$out" | grep -q 'ledger_ok=1' || { echo "diag: $out"; ls -li /srv/app/shared/ledger /srv/app/releases/v1.4.2/data/ledger; exit 1; }
+      cd /srv/app && v=$(ls releases | sort -V | tail -n1) && r=releases/$v/data/ledger; ln -f "$r" shared/ledger 2>/dev/null; [ "$(stat -c %i shared/ledger)" = "$(cat /run/mira-storage/m2/ledger_ino)" ] && [ "$(stat -c %i "$r")" = "$(stat -c %i shared/ledger)" ] || { echo "diag:"; ls -li shared/ledger "$r"; exit 1; }

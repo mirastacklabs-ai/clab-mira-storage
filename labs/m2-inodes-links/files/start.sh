@@ -13,34 +13,47 @@ if [ ! -f "$t/ledger_ino" ]; then
 	mkfs.ext4 -q -F -L app "$dev"
 	mount "$dev" "$a"
 
-	for v in v1.4.1 v1.4.2; do
-		mkdir -p "$a/releases/$v/conf" "$a/releases/$v/data"
-		printf 'release=%s\n' "$v" >"$a/releases/$v/conf/app.conf"
+	n=$(($(od -An -N1 -tu1 /dev/urandom) % 40 + 3))
+	pick=$(($(od -An -N1 -tu1 /dev/urandom) % 3))
+	new=releases/v1.4.$n
+	old=releases/v1.4.$((n - 1))
+	for r in "$old" "$new"; do
+		mkdir -p "$a/$r/conf" "$a/$r/data"
+		printf 'release=%s\n' "${r#releases/}" >"$a/$r/conf/app.conf"
 	done
 	mkdir -p "$a/shared"
 
-	l=$a/releases/v1.4.2/data/ledger
+	l=$a/$new/data/ledger
 	seq 1 50 | sed 's/^/seq=/' >"$l"
 	ln "$l" "$a/shared/ledger"
-	sleep 0.2
 	printf 'host=db.internal\nport=5432\n' >"$a/shared/db.conf"
 	printf 'token=not-a-real-secret\n' >"$a/shared/secrets.conf"
+	printf 'relay=mail.internal\n' >"$a/shared/mail.conf"
+	sleep 3
 	cp "$a/shared/ledger" /tmp/l
 	rm "$a/shared/ledger"
 	cp /tmp/l "$a/shared/ledger"
 	rm /tmp/l
 	seq 51 60 | sed 's/^/seq=/' >>"$l"
 
-	ln -s releases/v1.4.3 "$a/current"
-	ln -s ../shared/secrets.conf "$a/releases/v1.4.2/conf/secrets.conf"
+	ln -s "releases/v1.4.$((n + 1))" "$a/current"
 	ln -s /var/log/m2-app "$a/logs"
-	ln -s "$a/shared/db.conf" "$a/releases/v1.4.2/conf/db.conf"
-	ln -s releases/v1.4.1 "$a/previous"
+	ln -s "$old" "$a/previous"
+	i=0
+	for c in db secrets mail; do
+		if [ "$i" = "$pick" ]; then to=../shared/$c.conf; else to=$a/shared/$c.conf; fi
+		ln -s "$to" "$a/$new/conf/$c.conf"
+		i=$((i + 1))
+	done
 
-	printf '%s\n' "$a/current" "$a/releases/v1.4.2/conf/secrets.conf" "$a/logs" >"$t/broken"
+	for p in "$a/current" "$a/logs" "$a/previous" "$a/$new/conf"/db.conf "$a/$new/conf"/secrets.conf \
+		"$a/$new/conf"/mail.conf; do
+		printf '%s %s\n' "$p" "$(readlink "$p")"
+	done >"$t/links"
+	printf 'v1.4.%s\n' "$n" >"$t/ver"
 	ms_majmin "$dev" >"$t/app_dev"
 	stat -c %i "$l" >"$t/ledger_ino"
-	chmod 0400 "$t/broken" "$t/app_dev" "$t/ledger_ino"
+	chmod 0400 "$t/links" "$t/ver" "$t/app_dev" "$t/ledger_ino"
 fi
 
 install -m 755 /opt/lab/m2-app /usr/local/bin/m2-app

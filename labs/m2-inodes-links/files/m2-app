@@ -9,7 +9,8 @@ beat=0
 while :; do
 	beat=$((beat + 1))
 	err=none
-	for f in "$a/current/conf/app.conf" "$a/current/conf/db.conf" "$a/current/conf/secrets.conf"; do
+	for f in "$a/current/conf/app.conf" "$a/current/conf/db.conf" "$a/current/conf/secrets.conf" \
+		"$a/current/conf/mail.conf"; do
 		cat "$f" >/dev/null 2>&1 || { [ "$err" != none ] || err=$f; }
 	done
 

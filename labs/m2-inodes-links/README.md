@@ -40,9 +40,15 @@ the `ms-hold` processes: they keep the lab's disk alive.
 
 ## Task 1: Find the broken links
 
-Find every symlink under `/srv/app` that does not resolve. Do this before you repair anything.
+Find every symlink under `/srv/app` that does not resolve. Do this before you repair anything. The release numbers
+and the broken links differ from one lab start to the next.
 
-Save `/root/results/m2-broken.txt`: one absolute path per line.
+Save `/root/results/m2-broken.txt`: one absolute path per line, in any order.
+
+```text
+/srv/app/<path of a broken link>
+/srv/app/<path of another broken link>
+```
 
 ## Task 2: Repair the links
 
@@ -51,9 +57,11 @@ should point at. Do not replace a link with a copied file or directory, and do n
 
 ## Task 3: Make the ledger one file again
 
-`/srv/app/shared/ledger` and `/srv/app/releases/v1.4.2/data/ledger` were once one file. Make them one inode again,
-keeping the newer content. The app must be working (Task 2). If you lose the newer file, start over with
-`mira lab reset`.
+`/srv/app/shared/ledger` and `data/ledger` in the newest release (the highest version under `/srv/app/releases`)
+were once one file. Make them one inode again, keeping the newer content. The app must be working (Task 2).
+
+Note `ls -li` of both files before you link them: inode number, link count and size. If you lose the newer file,
+start over with `mira lab reset`.
 
 Check your work with `mira lab check`; `mira lab hint --check <check-id>` helps with one check.
 
