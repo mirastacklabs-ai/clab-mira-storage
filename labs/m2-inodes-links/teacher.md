@@ -17,8 +17,10 @@
 
 ### t1-broken
 
-The saved paths, as a set, must be the three dangling links of this start, each still a symlink on the lab disk, with
-its original target or a resolving one. The release number and which `conf/` link is broken are random per start.
+The saved paths, as a set, must be the three dangling links of this start, each still a symlink on the lab disk. The check
+reads the live links: a link made at start (by birth time) counts if it does not resolve, or resolves only through
+something created later. A replaced link counts by its original target. If a learner has rewritten a file under
+`shared/` as a new file (`sed -i`), the link to it looks repaired and t1 fails: `mira lab reset`. The release number and which `conf/` link is broken are random per start.
 Measured on arm64: `broken_ok=0` before, `broken_ok=1` after.
 Ask: "What does a symlink hold, and when is it followed?"
 

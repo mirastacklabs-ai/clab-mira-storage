@@ -10,7 +10,7 @@ mkdir -p /root/results /run/mira /run/m2 "$a" "$t"
 
 if [ ! -f "$t/ledger_ino" ]; then
 	dev=$(ms_disk app 64)
-	mkfs.ext4 -q -F -L app "$dev"
+	mkfs.ext4 -q -F -I 256 -L app "$dev"
 	mount "$dev" "$a"
 
 	n=$(($(od -An -N1 -tu1 /dev/urandom) % 40 + 3))
@@ -29,13 +29,6 @@ if [ ! -f "$t/ledger_ino" ]; then
 	printf 'host=db.internal\nport=5432\n' >"$a/shared/db.conf"
 	printf 'token=not-a-real-secret\n' >"$a/shared/secrets.conf"
 	printf 'relay=mail.internal\n' >"$a/shared/mail.conf"
-	sleep 3
-	cp "$a/shared/ledger" /tmp/l
-	rm "$a/shared/ledger"
-	cp /tmp/l "$a/shared/ledger"
-	rm /tmp/l
-	seq 51 60 | sed 's/^/seq=/' >>"$l"
-
 	ln -s "releases/v1.4.$((n + 1))" "$a/current"
 	ln -s /var/log/m2-app "$a/logs"
 	ln -s "$old" "$a/previous"
@@ -46,6 +39,13 @@ if [ ! -f "$t/ledger_ino" ]; then
 		i=$((i + 1))
 	done
 
+	sleep 3
+	cp "$a/shared/ledger" /tmp/l
+	rm "$a/shared/ledger"
+	cp /tmp/l "$a/shared/ledger"
+	rm /tmp/l
+	seq 51 60 | sed 's/^/seq=/' >>"$l"
+
 	for p in "$a/current" "$a/logs" "$a/previous" "$a/$new/conf"/db.conf "$a/$new/conf"/secrets.conf \
 		"$a/$new/conf"/mail.conf; do
 		printf '%s %s\n' "$p" "$(readlink "$p")"
@@ -53,10 +53,20 @@ if [ ! -f "$t/ledger_ino" ]; then
 	printf 'v1.4.%s\n' "$n" >"$t/ver"
 	ms_majmin "$dev" >"$t/app_dev"
 	stat -c %i "$l" >"$t/ledger_ino"
+	root=$(stat -c %.9W "$a")
+	for p in "$l" "$a/current" "$a/logs" "$a/previous" "$a/$new/conf"/db.conf "$a/$new/conf"/secrets.conf \
+		"$a/$new/conf"/mail.conf; do
+		awk -v f="$(stat -c %.9W "$p")" -v m="$root" 'BEGIN {exit !(m + 0 > 0 && f + 0 >= m + 0 && f - m < 3)}' ||
+			echo "setup too slow or no birth times: $p born $(stat -c %.9W "$p"), disk $root; run: mira lab reset"
+	done >"$t/diag"
 	chmod 0400 "$t/links" "$t/ver" "$t/app_dev" "$t/ledger_ino"
 fi
 
 install -m 755 /opt/lab/m2-app /usr/local/bin/m2-app
 pgrep -x m2-app >/dev/null || setsid -f /usr/local/bin/m2-app </dev/null >>/var/log/m2-service.log 2>&1
 
-touch /run/mira/ready
+if [ -s "$t/diag" ]; then
+	cat "$t/diag"
+else
+	touch /run/mira/ready
+fi
