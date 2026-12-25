@@ -48,9 +48,9 @@ For those, either:
 - ask them to run `mira-storage snapshot` on the node, then read it with `cat /root/results/snapshot.txt`.
 
 The snapshot holds `df -h`, `df -i`, `lsblk`, `findmnt` (ext4), the lab's device list, `dmsetup status` and `table`,
-`/proc/mdstat`, `losetup -l` and `lsof +L1`. It is a copy from the moment they ran it: after any change, ask for a new
-one. It does not hold directory listings, `mdadm --detail`, `du` or symlink targets; ask for those by name. Never say
-you ran any of these yourself.
+`/proc/mdstat`, `mdadm --detail` of the lab's arrays, `losetup -l` of its loops and `lsof +L1`. It is a copy from the
+moment they ran it: after any change, ask for a new one. It does not hold directory listings, `du` or symlink targets;
+ask for those by name. Never say you ran any of these yourself.
 
 The snapshot often contains the answer the learner is looking for (a dm table, a deleted file, a degraded array).
 Do not quote that line ahead of them: ask what they see in the part they should be reading.

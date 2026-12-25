@@ -83,6 +83,17 @@ jobs:
           zstd -dc "node-$ARCH.tar.zst" | docker load
       - name: Load the kernel modules
         run: sudo modprobe -a loop dm_delay dm_flakey raid1
+      # The runner host's udev and mdadm units would assemble or act on the lab's arrays, which share its kernel.
+      - name: Keep the runner's md tools off lab arrays
+        run: |
+          set -euo pipefail
+          for unit in mdmonitor.service mdmonitor-oneshot.timer mdcheck_start.timer mdcheck_continue.timer; do
+            sudo systemctl mask --now "$unit" || true
+          done
+          sudo mkdir -p /etc/udev/rules.d
+          # an empty file in /etc overrides the /usr/lib rule of the same name
+          sudo cp /dev/null /etc/udev/rules.d/64-md-raid-assembly.rules
+          sudo udevadm control --reload
       - run: make dev-mira
       - name: Verify every lab
         shell: bash # pipefail
@@ -95,7 +106,8 @@ jobs:
       - name: Leak check
         if: always()
         shell: bash # pipefail
-        run: make leak-check STRICT=1 LAB_DOCKER=docker 2>&1 | tee leak.log
+        run: |
+          { cat /proc/mdstat; make leak-check STRICT=1 LAB_DOCKER=docker; } 2>&1 | tee leak.log
       - name: List containers and devices
         if: failure()
         run: |

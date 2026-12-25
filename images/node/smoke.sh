@@ -39,6 +39,22 @@ e=$(ms_disk gone 16)
 [ -z "$(blkid -p -s TYPE -o value "$e")" ]
 mira-storage disk rm gone
 absent
+# loop8 and up: losetup -f says "(lost)" while the node has no /dev node for the loop yet
+losetup() {
+	if [ "$*" = -f ]; then printf '%s (lost)\n' "$(command losetup -f)"; else command losetup "$@"; fi
+}
+ms_disk lost 8 >/dev/null
+unset -f losetup
+# teardown with an array in use says so, fails, and leaves the array working
+mkfs.ext4 -q "$md"
+mkdir -p /mnt/md
+mount "$md" /mnt/md
+exec 3>/mnt/md/busy
+if out=$(ms_teardown); then exit 1; fi
+printf '%s\n' "$out" | grep -q '^teardown could not stop /dev/md'
+[ "$(ms_target r1a)" = linear ]
+echo still-writable >&3
+exec 3>&-
 trap - EXIT
 ms_teardown
 echo "smoke OK"
