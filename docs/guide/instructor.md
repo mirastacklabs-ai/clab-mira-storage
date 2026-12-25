@@ -39,7 +39,7 @@ learner's machine, so a determined learner can read the answers. Grade explanati
 | M5 | Latency is not throughput or `%util` | A dm `delay` target under the database volume |
 | M6 | "Saved" must mean on the device | No sync before the acknowledgement; dm-flakey drops writes at the "power cut" |
 | M7 | Degraded has no redundancy left | One mirror member, chosen at random, fails through a dm `error` target |
-| M8 | Triage an incident with several causes | Faults of the M3, M4 and M5 kinds together <!-- confirm m8 --> |
+| M8 | Triage an incident with several causes | Faults of the M3, M4 and M5 kinds together |
 
 Speed checks depend on the machine: keep it idle while M5 and M8 are graded.
 

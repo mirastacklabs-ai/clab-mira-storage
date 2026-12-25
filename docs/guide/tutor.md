@@ -21,19 +21,21 @@ Two settings decide whether the tutor sees the same labs as your shell:
 claude mcp add mira -- mira mcp
 ```
 
-With the settings above:
+To set the variables for the server, put them after the server name with `-e`:
 
 ```sh
-claude mcp add mira --env MIRA_DOCKER_CONTEXT=colima-mira-lab --env MIRA_LAB_HOME="$HOME/labs" \
+claude mcp add mira -e MIRA_DOCKER_CONTEXT=colima-mira-lab -e MIRA_LAB_HOME="$HOME/labs" \
   -- mira mcp --course storage
 ```
 
 Then start `claude` in the same directory and ask it to start the storage course.
 
+Claude Code truncates an MCP server's instructions at about 4 KB. The course therefore carries its session rules at the
+top of each lab's `teacher.md`, which the tutor reads for that lab. opencode is not affected.
+
 ### opencode
 
-Put this in `opencode.json` in an empty directory and run `opencode` there. Drop `environment` if you need neither
-setting.
+Put this in `opencode.json` in an empty directory and run `opencode` there:
 
 ```json
 {
@@ -42,14 +44,21 @@ setting.
     "mira": {
       "type": "local",
       "command": ["mira", "mcp", "--course", "storage"],
-      "environment": {"MIRA_DOCKER_CONTEXT": "colima-mira-lab"},
       "enabled": true
     }
   }
 }
 ```
 
-opencode by default runs MCP tools without asking, including those that change your lab.
+If you need either setting, export it in the same shell before you start `opencode`:
+
+```sh
+export MIRA_DOCKER_CONTEXT=colima-mira-lab MIRA_LAB_HOME="$HOME/labs"
+opencode
+```
+
+opencode by default runs MCP tools without asking, including those that change your lab. This setup has not yet been
+tested with this course.
 
 ## What the tutor can read
 

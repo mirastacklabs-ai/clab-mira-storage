@@ -63,9 +63,8 @@ Each check has two hints: `mira lab hint --check <check-id>`.
 ## M8: The database stalls
 
 - **Goal:** work an incident end to end: several faults, no restart of the database, no data loss, then hold a
-  service level and write a report.
-  <!-- confirm m8 -->
-- **Symptom:** the order database stalls for seconds at a time, and nothing was deployed. <!-- confirm m8 -->
-- **Tools:** everything from M3 to M5. <!-- confirm m8 -->
+  service level and write a report. The level: at least 90% of the last 120 one-second samples are good.
+- **Symptom:** the order database stalls for seconds at a time, and nothing was deployed.
+- **Tools:** `df`, `du`, `lsof`, `iostat -x`, `pidstat -d`, `dmsetup`, `/run/m8/slo` and `/run/m8/slo.why`.
 - **Concept:** one symptom can have several causes; go volume by volume, then process by process.
 - **Task sheet:** [README](../../labs/m8-troubleshooting/README.md)

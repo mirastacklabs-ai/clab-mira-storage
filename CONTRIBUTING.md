@@ -94,10 +94,13 @@ Do not run timing copies side by side on one VM: they disturb each other. `.gith
 separate runners, as a matrix of arch, lab, broken or fixed, and run. Push a temporary `probe/<name>` branch (with a
 draft PR), read the values, then delete both. It sets no threshold.
 
-## Files shared with M8
+## Synced files
 
-M8 carries byte-identical copies of files from earlier labs, listed in `SYNC_M8` in the `Makefile`. After changing a
-source file, run `make sync-m8`; `make lint` fails on drift (`sync-m8-check`).
+- **M8 copies.** M8 carries byte-identical copies of files from earlier labs, listed in `SYNC_M8` in the `Makefile`.
+  After changing a source file, run `make sync-m8`; `make lint` fails on drift (`sync-m8-check`).
+- **Tutor session rules.** `teacher/session-rules.md` is the source of the rules at the top of every lab's
+  `teacher.md`. Edit only that file, then run `make sync-rules`; `make lint` fails on drift (`sync-rules-check`).
+  The file and both targets arrive with the instructor kit branch.
 
 ## Release
 
