@@ -20,11 +20,14 @@ answer() {
 }
 
 # True when $2 is the inode count of the filesystem on device $1, mounted on $3: the count now, or for a volume that
-# has been grown since, the one it was made with (8 block groups; growing keeps the inodes per group).
+# has been grown since, the one it was made with (growing keeps the inodes per group).
 count_ok() {
 	[ "$2" = "$(df --output=itotal "$3" | tail -n1 | tr -d ' ')" ] && return 0
 	per=$(dumpe2fs -h "$1" 2>/dev/null | sed -n 's/^Inodes per group: *//p')
-	[ -n "$per" ] && [ "$2" = $((per * 8)) ]
+	name=spool
+	[ "$3" = /var/spool/app ] || name=cache
+	groups=$(cat "$T/groups-$name") || return 1
+	[ -n "$per" ] && [ "$2" = $((per * groups)) ]
 }
 
 check() {

@@ -26,7 +26,7 @@ checks:
     hints:
       - "The error text is the same for both volumes. Compare `df -h` and `df -i` for each mount point."
       - |-
-        One volume is out of inodes (IUse% 100%), the other out of blocks (Use% 100%); write what each mount point ran out of, plus `inode_count=` with the total inodes of the first.
+        One volume is out of inodes (IUse% 100%), the other out of blocks (Use% 100%); write what each mount point ran out of, plus `inode_count=` with the total inodes of the volume that is out of inodes.
   - id: t2-writes
     task: t2
     desc: the app's writes to both volumes succeed again

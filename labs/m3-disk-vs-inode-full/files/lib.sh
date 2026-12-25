@@ -10,7 +10,7 @@ volumes_ok() {
 	while read -r mnt dev majmin uuid; do
 		for p in "$mnt" "$mnt/queue" "$mnt/incoming"; do
 			[ "$p" = "$mnt" ] || [ -e "$p" ] || continue
-			[ "$(stat -c '%Hd:%Ld' "$p")" = "$majmin" ] || { echo "$p is not on the lab's volume" >&2; return 1; }
+			[ "$(stat -c '%Hd:%Ld' "$p/.")" = "$majmin" ] || { echo "$p is not on the lab's volume" >&2; return 1; }
 		done
 		[ "$(blkid -p -s UUID -o value "$dev")" = "$uuid" ] ||
 			{ echo "the filesystem on $mnt was replaced" >&2; return 1; }

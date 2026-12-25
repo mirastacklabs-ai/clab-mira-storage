@@ -16,6 +16,9 @@ volume() {
 		mkfs.ext4 -q -F -N "$4" -L "$1" "$2"
 		mount "$2" "$3"
 	fi
+	# the number of block groups it was made with
+	[ -f "$t/groups-$1" ] || dumpe2fs -h "$2" 2>/dev/null |
+		awk -F: '/^Inode count/ {n = $2} /^Inodes per group/ {per = $2} END {print n / per}' >"$t/groups-$1"
 	mkdir -p "$3/queue" "$3/incoming"
 	n=1
 	while [ "$n" -le 20 ]; do
@@ -58,7 +61,7 @@ fill_b() {
 }
 
 if [ ! -f "$t/done" ]; then
-	rm -f "$t/vols" "$t/queue.sum"
+	rm -f "$t/vols"
 	spool_dev=$(ms_disk spool 64)
 	cache_dev=$(ms_disk cache 64)
 	if [ ! -f "$t/pick" ]; then
@@ -83,9 +86,13 @@ if [ ! -f "$t/done" ]; then
 	volume cache "$cache_dev" "$cache" "$(inodes "$cache_dev")"
 	sync -f "$spool"
 	sync -f "$cache"
-	for f in "$spool"/queue/* "$cache"/queue/*; do
-		printf '%s %s %s\n' "$f" "$(stat -c '%i %W' "$f")" "$(sha256sum <"$f" | cut -d' ' -f1)" >>"$t/queue.sum"
-	done
+	# recorded once: a later run must not take whatever is there by then
+	if [ ! -f "$t/queue.sum" ]; then
+		for f in "$spool"/queue/* "$cache"/queue/*; do
+			printf '%s %s %s\n' "$f" "$(stat -c '%i %W' "$f")" "$(sha256sum <"$f" | cut -d' ' -f1)"
+		done >"$t/queue.sum.tmp"
+		mv "$t/queue.sum.tmp" "$t/queue.sum"
+	fi
 
 	if [ "$(ms_majmin "$spool_dev")" = "$pick" ]; then
 		a=$spool b=$cache
@@ -94,7 +101,7 @@ if [ ! -f "$t/done" ]; then
 	fi
 	fill_a "$a"
 	fill_b "$b"
-	chmod 0400 "$t/vols" "$t/pick" "$t/queue.sum"
+	chmod 0400 "$t/vols" "$t/pick" "$t/queue.sum" "$t"/groups-*
 	touch "$t/done"
 fi
 

@@ -17,6 +17,9 @@
 Deploy and solve cycles on arm64 (both assignments; six with 1024 inodes, one with 1536) gave these values: broken `cause_ok=0`, `writes_ok=0`,
 `headroom_pct=0`, `queue_ok=1`; fixed `cause_ok=1`, `writes_ok=1`, `headroom_pct=95` to `96`, `queue_ok=1`.
 
+With the inode volume made with 2048 inodes (forced once): the lab started in 4 s, `ready` passed (inode volume 100%
+inodes and 1% space; block volume 100% space and 5% inodes), and `headroom_pct` was 95 to 96 after the fix.
+
 ### t1-cause
 
 Both mount point lines of the saved file must name what that volume ran out of, `inode_count=` must be the total inode
