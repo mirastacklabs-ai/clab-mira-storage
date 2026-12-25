@@ -1,0 +1,80 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m4-deleted-open-file
+module: M4
+title: Deleted but open
+summary: The log volume is almost full and growing, but du finds almost nothing in it.
+topology: m4-deleted-open-file.clab.yml
+telemetry: false
+ready:
+  timeout: 120s
+  probes:
+    - node: node
+      cmd: |-
+        test -f /run/mira/ready && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 2 ] && p=$(cat /run/mira-storage/m4/pid) && ls -l /proc/$p/fd | grep -q '/var/log/app/app.log.1 (deleted)'
+tasks:
+  - id: t1
+    title: Find where the space went
+  - id: t2
+    title: Free the space, keep the service
+  - id: t3
+    title: Fix the rotation
+checks:
+  - id: t1-holder
+    task: t1
+    desc: the saved file names what holds the missing space
+    node: node
+    cmd: sh /opt/lab/check-holder.sh
+    expect:
+      number: {regex: '^holder_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "`df` counts blocks in use, `du` counts files it can see by name. What uses blocks without a name?"
+      - |-
+        `lsof +L1` (or `ls -l /proc/*/fd 2>/dev/null | grep deleted`) shows open files with no name left. Note the process, the FD column and the size.
+  - id: t2-space
+    task: t2
+    desc: df and du agree again on /var/log/app
+    node: node
+    cmd: sh /opt/lab/check-space.sh
+    expect:
+      number: {regex: '^gap_mib=([0-9]+)', op: "<=", value: 16}
+    hints:
+      - "The blocks are freed when the last descriptor closes. Killing the process would do that, but the service must stay."
+      - "Read `m4-svc --help`: there is a signal that makes it close and reopen its log."
+  - id: t2-svc
+    task: t2
+    desc: the same service process is writing to /var/log/app/app.log
+    node: node
+    cmd: sh /opt/lab/check-svc.sh
+    expect:
+      number: {regex: '^svc_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "The same process (same PID, not a restart) must keep logging to /var/log/app/app.log."
+      - "After the signal, `ls -l /proc/<pid>/fd` should show app.log without `(deleted)`."
+  - id: t3-rotate
+    task: t3
+    desc: a rotation keeps the old lines and leaves no deleted file open
+    node: node
+    timeout: 20s
+    cmd: sh /opt/lab/check-rotate.sh
+    expect:
+      number: {regex: '^rotate_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "`m4-rotate` moves the file and compresses it, but the service never learns about it."
+      - |-
+        Make the script tell the service to reopen after the `mv` (its pid is in the pidfile), or copy and truncate instead of moving.
+solution:
+  - task: t1
+    node: node
+    timeout: 30s
+    cmd: |-
+      sh /opt/lab/check-holder.sh 2>/dev/null | grep -q 'holder_ok=1' && exit 0; p=$(cat /var/log/app/m4-svc.pid); fd=; for f in /proc/$p/fd/*; do case $(readlink $f) in /var/log/app/app.log*' (deleted)') fd=${f##*/} ;; esac; done; sz=$(( $(stat -L -c %s /proc/$p/fd/$fd) / 1048576 )); printf 'pid=%s\nfd=%s\nsize_mib=%s\n' "$p" "$fd" "$sz" > /root/results/m4-space.txt; out=$(sh /opt/lab/check-holder.sh 2>&1); echo "$out" | grep -q 'holder_ok=1' || { echo "diag: $out"; cat /root/results/m4-space.txt; ls -l /proc/$p/fd; exit 1; }
+  - task: t2
+    node: node
+    timeout: 45s
+    cmd: |-
+      kill -HUP "$(cat /var/log/app/m4-svc.pid)"; g=NA; for i in $(seq 1 15); do g=$(sh /opt/lab/check-space.sh 2>/dev/null | sed 's/^gap_mib=//'); [ "$g" != NA ] && [ "$g" -le 16 ] && break; sleep 1; done; s=$(sh /opt/lab/check-svc.sh 2>&1); [ "$g" != NA ] && [ "$g" -le 16 ] && echo "$s" | grep -q 'svc_ok=1' || { echo "diag: gap_mib=$g $s"; df -h /var/log/app; du -sh /var/log/app; ls -l /proc/$(cat /var/log/app/m4-svc.pid)/fd; exit 1; }
+  - task: t3
+    node: node
+    timeout: 30s
+    cmd: |-
+      install -m 755 /opt/lab/m4-rotate /usr/local/bin/m4-rotate; sed -i 's|^mv "\$1/app.log" "\$1/app.log.1"|& \&\& kill -HUP "$(cat "$1/m4-svc.pid")"|' /usr/local/bin/m4-rotate; out=$(sh /opt/lab/check-rotate.sh 2>&1); echo "$out" | grep -q 'rotate_ok=1' || { echo "diag: $out"; cat /usr/local/bin/m4-rotate; exit 1; }
