@@ -34,7 +34,8 @@ writes in flight or missed by an absent member, so a member that comes back need
 not shorten the rebuild of a brand new disk.
 
 The data is on `/srv/raid`, and a small service appends to `/srv/raid/journal` every second. This node's devices carry
-its own prefix: `mira-storage id` prints it and `mira-storage list` shows them.
+its own prefix: `mira-storage id` prints it and `mira-storage list` shows them. Make disks only with
+`mira-storage disk new`.
 
 `/proc/mdstat` shows other labs' arrays too; work only on yours. The `ms-hold` processes keep this lab's disks alive:
 do not kill them.

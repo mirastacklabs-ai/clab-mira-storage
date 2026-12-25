@@ -17,24 +17,25 @@
 
 ### t1-failed
 
-The saved `array` must be this node's array (same UUID), `failed` the member that failed, `state` `degraded`. The
+The saved `array` must be this node's array, `failed` the member that failed (`leg0` or `leg1`, picked at each start), `state` `degraded`. The
 member's names stay accepted after its disk is deleted. Measured: `failed_ok=0` before, `failed_ok=1` after.
 Ask: "Which line of mdadm tells you this array is not all right?"
 
 ### t2-clean
 
-Same array (UUID), `degraded` 0, `sync_action` idle, two raid devices and `[2/2] [UU]` in
+Same array (block device sequence number and UUID), `degraded` 0, `sync_action` idle, two raid devices and `[2/2] [UU]` in
 `/proc/mdstat`; one `in_sync` member is the disk that never failed and the other a plain disk of this node (one-line
-linear table, on its own loop file); no faulty member left, and neither the old disk nor what was under it is used
-(compared by `diskseq`, so a new disk that reuses its device number counts). Measured: `clean_ok=0` before, `clean_ok=1` after.
+linear table on a file of this node); no faulty member left; the old disk is not used (`diskseq`, so a new disk that
+reuses its device number counts); the two members sit on different files, and the new one on neither original file
+(device, inode, birth time). Measured: `clean_ok=0` before, `clean_ok=1` after.
 Ask: "How many more disks can this array lose right now?"
 
 ### t2-data
 
-The paths under `/srv/raid` lead to the array through the mount made at start (mount id, device number and ext4 mount
-count), the 32 files match their checksums when read with direct I/O, the lab's writer process is running (not
-stopped), and the journal grows over 3 s. It passes before the learner does anything and must still pass after:
-it guards the data. Measured: `data_ok=1` before and after; `data_ok=0` after a remount or a changed file.
+The writer keeps the journal open: the mount of `/srv/raid/journal` must be the one that open file is on, on the
+array's device. The 32 files match their checksums when read with direct I/O, the writer is running (not stopped), and
+the journal grows over 3 s. It passes before the learner does anything and must still pass after: it guards the data.
+Measured: `data_ok=1` before and after; `data_ok=0` after a remount or a changed file.
 Ask: "What did the application notice when the disk failed?"
 
 ### t3-bitmap
@@ -45,12 +46,17 @@ Ask: "A cable comes loose for a minute. What has to be copied when the disk come
 
 ## Sim pitfalls
 
-- `mdadm --stop` needs the filesystem unmounted and takes it down; the checks then stay failed until `mira lab reset`.
+- `mdadm --stop` needs the filesystem unmounted (the writer keeps it busy) and takes it down; the checks then stay
+  failed until `mira lab reset`.
+- The failed disk is `leg0` or `leg1`, picked at each start and at each reset.
+- Killing the `ms-hold` processes makes this node look dead to other nodes' sweeps: its array and disks can be removed
+  under it.
 - md arrays outlive the lab: a removed node's array stays in the VM until the next storage lab starts (its init sweeps
   it) or the course developer runs `make leak-sweep`.
 - `/proc/mdstat` shows every array of the VM, other labs' too.
 - The rebuild of 128 MiB takes a few seconds; the learner may never see the recovery line.
 - Re-adding the old disk does not work: every I/O to it fails.
+- Saved file: `array=<md device>`, `failed=<failed member>`, `state=degraded`.
 - Creating a new array or a new filesystem loses the recorded UUID and mount: `mira lab reset`.
 
 ## If stuck

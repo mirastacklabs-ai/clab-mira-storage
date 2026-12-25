@@ -15,7 +15,7 @@ get() {
 
 is_failed_disk() {
 	mm=$(ms_majmin "$1") || return 1
-	[ "$(cat "/sys/dev/block/$mm/diskseq")" = "$(cat "$t/leg1_seq")" ]
+	[ "$(cat "/sys/dev/block/$mm/diskseq")" = "$(cat "$t/seq_b")" ]
 }
 
 check() {
@@ -29,7 +29,7 @@ check() {
 	d=$(get failed)
 	[ -n "$d" ] || { echo "no failed= line" >&2; return 1; }
 	# a name of the disk (still valid after it is deleted), or any path that leads to it now
-	printf '%s' "$d" | sha256sum | cut -d' ' -f1 | grep -qxFf - "$t/leg1_refs" || is_failed_disk "$d" ||
+	printf '%s' "$d" | sha256sum | cut -d' ' -f1 | grep -qxFf - "$t/refs" || is_failed_disk "$d" ||
 		{ echo "failed= is not the failed member" >&2; return 1; }
 	[ "$(get state | tr '[:upper:]' '[:lower:]')" = degraded ] || { echo "state= is wrong" >&2; return 1; }
 }

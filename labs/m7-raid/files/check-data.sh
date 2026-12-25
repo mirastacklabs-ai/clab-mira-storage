@@ -6,7 +6,7 @@
 
 # the writer started with the lab, not stopped
 writer_runs() {
-	pid=$(cat "$t/writer_pid")
+	pid=$(cat "$t/pid")
 	[ "$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null)" = "/bin/sh /usr/local/bin/m7-writer " ] || return 1
 	case $(awk '/^State:/ {print $2}' "/proc/$pid/status") in T | t | Z | X | '') return 1 ;; esac
 }
@@ -14,15 +14,13 @@ writer_runs() {
 check() {
 	array_ok || return 1
 	dev=$(cat "/sys/block/$m/dev")
-	# where the path really leads (findmnt alone does not see a mount over a parent directory), and which mount it is
+	writer_runs || { echo "the writer service is not running" >&2; return 1; }
+	# where the path really leads, and whether that is still the mount the writer opened its journal on
 	if [ "$(stat -c '%Hd:%Ld' /srv/raid/journal)" != "$dev" ] ||
-		[ "$(findmnt -rn -o ID,MAJ:MIN -T /srv/raid/journal)" != "$(cat "$t/mount_id") $dev" ]; then
+		[ "$(findmnt -rn -o ID -T /srv/raid/journal)" != "$(awk '/^mnt_id:/ {print $2}' "/proc/$pid/fdinfo/3")" ]; then
 		echo "/srv/raid is not the mount that was there at the start" >&2
 		return 1
 	fi
-	[ "$(dumpe2fs -h "/dev/$m" 2>/dev/null | sed -n 's/^Mount count: *//p')" = "$(cat "$t/mount_count")" ] ||
-		{ echo "the filesystem has been mounted again since the start" >&2; return 1; }
-	writer_runs || { echo "the writer service is not running" >&2; return 1; }
 	[ "$(grep -c . "$t/files.sum")" = 32 ] || return 1
 	# read past the page cache, so the bytes come from the array
 	while read -r sum name; do

@@ -1,7 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
-# Appends a timestamp to the data volume every second.
+# Appends a timestamp to the data volume every second, through one open file.
+echo $$ >/run/m7-writer.pid
+exec 3>>/srv/raid/journal
 while :; do
-	printf 'ts=%s\n' "$(date +%s)" >>/srv/raid/journal && sync -f /srv/raid/journal
+	printf 'ts=%s\n' "$(date +%s)" >&3 && sync -f /srv/raid/journal
 	sleep 1
 done
