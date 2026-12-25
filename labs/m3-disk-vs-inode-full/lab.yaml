@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: Apache-2.0
+id: m3-disk-vs-inode-full
+module: M3
+title: Disk full vs inode full
+summary: The app's writes fail with "No space left on device", yet df -h shows one volume mostly empty.
+topology: m3-disk-vs-inode-full.clab.yml
+telemetry: false
+ready:
+  timeout: 120s
+  probes:
+    - node: node
+      cmd: |-
+        test -f /run/mira/ready && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 4 ] && grep -qE 'spool_fail=[1-9]' /run/m3/writer && grep -qE 'cache_fail=[1-9]' /run/m3/writer
+tasks:
+  - id: t1
+    title: Find why each volume refuses writes
+  - id: t2
+    title: Make the writes succeed again
+checks:
+  - id: t1-cause
+    task: t1
+    desc: the saved file says what each volume ran out of
+    node: node
+    cmd: sh /opt/lab/check-cause.sh
+    expect:
+      number: {regex: '^cause_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "The error text is the same for both volumes. Compare `df -h` and `df -i` for each mount point."
+      - |-
+        One volume is out of inodes (IUse% 100%), the other out of blocks (Use% 100%); write each mount point with the one it ran out of.
+  - id: t2-writes
+    task: t2
+    desc: the app's writes to both volumes succeed again
+    node: node
+    timeout: 20s
+    cmd: sh /opt/lab/check-writes.sh
+    expect:
+      number: {regex: '^writes_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "The writer's counters in /run/m3/writer show which volume still fails."
+      - |-
+        Find what uses the inodes (`du --inodes -s <mnt>/*`) and what uses the blocks (`du -sh <mnt>/*`) on each volume, then free the right thing.
+  - id: t2-headroom
+    task: t2
+    desc: both volumes have room to spare, in space and in inodes (percent)
+    node: node
+    cmd: sh /opt/lab/check-headroom.sh
+    expect:
+      number: {regex: '^headroom_pct=([0-9]+)', op: ">=", value: 25}
+    hints:
+      - "Freeing just enough for one file is not a fix; leave room on both volumes."
+      - |-
+        Delete the stale session files and the old export files, not only a few of them, then check `df -h` and `df -i` again.
+  - id: t2-queue
+    task: t2
+    desc: every pending job in queue/ is still there, unchanged
+    node: node
+    cmd: sh /opt/lab/check-queue.sh
+    expect:
+      number: {regex: '^queue_ok=([0-9]+)', op: "==", value: 1}
+    hints:
+      - "The jobs in queue/ are pending work: keep them."
+      - |-
+        Make sure your cleanup command matches only `sessions/` and `old/`, then compare `ls -li <mnt>/queue` with what you had.
+solution:
+  - task: t1
+    node: node
+    cmd: |-
+      for m in /var/spool/app /var/lib/app/cache; do i=$(df --output=ipcent "$m" | tail -1 | tr -dc 0-9); b=$(df --output=pcent "$m" | tail -1 | tr -dc 0-9); if [ "$i" -ge "$b" ]; then echo "$m=inodes"; else echo "$m=blocks"; fi; done > /root/results/m3-cause.txt; out=$(sh /opt/lab/check-cause.sh 2>&1); echo "$out" | grep -q 'cause_ok=1' || { echo "diag: $out"; df -h /var/spool/app /var/lib/app/cache; df -i /var/spool/app /var/lib/app/cache; exit 1; }
+  - task: t2
+    node: node
+    timeout: 60s
+    cmd: |-
+      for m in /var/spool/app /var/lib/app/cache; do find "$m/sessions" -type f -name 'sess-*' -delete 2>/dev/null; rm -f "$m"/old/export-*.tar; done; for i in $(seq 1 15); do a=$(cat /run/m3/writer); sleep 2; b=$(cat /run/m3/writer); [ "$(echo "$a" | grep -o 'fail=[0-9]*' | tr '\n' ' ')" = "$(echo "$b" | grep -o 'fail=[0-9]*' | tr '\n' ' ')" ] && break; done; out="$(sh /opt/lab/check-headroom.sh 2>&1) $b"; echo "$out" | grep -qE 'headroom_pct=([3-9][0-9]|2[5-9]|100)' || { echo "diag: $out"; df -h /var/spool/app /var/lib/app/cache; df -i /var/spool/app /var/lib/app/cache; exit 1; }

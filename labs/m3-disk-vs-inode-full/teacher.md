@@ -1,0 +1,69 @@
+# M3 teacher notes
+
+## Learning goals
+
+- Say the two ways a filesystem can answer `ENOSPC`: no free blocks, or no free inodes.
+- Read `df -h` and `df -i`, and know that ext4 fixes the inode count at `mkfs`.
+- Find what uses each with `du`, `du --inodes` and `find`.
+- Free the right thing without deleting data the app still needs.
+
+## Concepts by task
+
+- t1: data blocks, inodes, `df -h` and `df -i`, reserved blocks.
+- t2: `du` against `df`, `find -delete`, which data is safe to remove, headroom.
+
+## Checks
+
+Six deploy and solve cycles on arm64 (both assignments) gave the same values: broken `cause_ok=0`, `writes_ok=0`,
+`headroom_pct=0`, `queue_ok=1`; fixed `cause_ok=1`, `writes_ok=1`, `headroom_pct=96`, `queue_ok=1`.
+
+### t1-cause
+
+Both lines of the saved file must name what that volume ran out of, and both mount points must still hold the lab's
+volumes. A guess is right one time in four. Measured: `cause_ok=0` with no file, `cause_ok=1` with the right one.
+Ask: "What two things does a filesystem need to make a new file with content?"
+
+### t2-writes
+
+Over 3 s both `*_ok` counters in `/run/m3/writer` advance, neither `*_fail` does, `m3-writer` runs, and each
+`incoming/` holds a 512 byte file written in the last 5 s. Measured: `writes_ok=0` before (0 successful writes in 36
+beats), `writes_ok=1` after. It can pass after a partial cleanup; `t2-headroom` catches that.
+Ask: "Which counter still moves, and which volume does it belong to?"
+
+### t2-headroom
+
+The smallest of free inodes % and free blocks % over both volumes, at least 25. Measured: `0` before and after a
+partial cleanup, `95` to `96` after the full cleanup (`25` or more passes), `59` after growing both volumes to 160 MiB instead.
+Ask: "How long until the writer fills what you freed?"
+
+### t2-queue
+
+The 40 files in the two `queue/` directories keep their inode number, creation time and SHA-256. A copy put in place of
+a job fails, and so does a new filesystem with the jobs copied back. It passes on an untouched lab: it guards the
+cleanup. Measured: `queue_ok=1` before and after the fix, `queue_ok=0` after replacing one job with a copy.
+Ask: "What would the app lose if this directory were emptied?"
+
+## Sim pitfalls
+
+- Which volume is out of inodes is random at every start and `mira lab reset`; an old answer file may be wrong.
+- `rm sessions/*` with very many files can fail with "Argument list too long" on real servers; `find -delete` does not.
+- Deleting a file that a process still holds open frees nothing (that is m4).
+- Growing a volume (`truncate` its image file, `losetup -c`, reload the dm table, `resize2fs`) is a real fix and is
+  accepted.
+- A new `mkfs` or a tmpfs over a mount point is not a fix: the headroom check then prints `NA`. `mira lab reset`
+  starts over.
+
+## If stuck
+
+- "Which of the two numbers that `df` can show have you looked at?"
+- "What does an empty file still cost?"
+- "Which directories does the app need, and which are left over?"
+
+## Tutor commands
+
+`show` cannot run `df` or `du`. Ask the learner to run `mira-storage snapshot` (it records `df -h` and `df -i`), then
+use:
+
+- `cat /root/results/snapshot.txt`
+- `cat /root/results/m3-cause.txt`
+- `ps -ef` to find the pid of `m3-writer`, then `cat /proc/<pid>/status`

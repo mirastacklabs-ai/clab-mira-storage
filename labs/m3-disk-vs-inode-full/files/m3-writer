@@ -1,0 +1,36 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# The app: once a second it stores a small file on each volume and drops the ones older than 10 s.
+set -u
+
+spool_ok=0 spool_fail=0 cache_ok=0 cache_fail=0 beat=0
+
+# store DIR: write one new file; drop old ones.
+store() {
+	f=$1/incoming/in-$now
+	[ -d "$1/incoming" ] || mkdir -p "$1/incoming" 2>/dev/null
+	if err=$( (head -c 512 /dev/zero >"$f") 2>&1); then
+		rc=0
+	else
+		rc=1
+		rm -f "$f"
+		[ $((beat % 10)) != 0 ] || printf '%s %s\n' "$now" "$err"
+	fi
+	for g in "$1"/incoming/in-*; do
+		[ -e "$g" ] || continue
+		[ $((now - ${g##*/in-})) -le 10 ] 2>/dev/null || rm -f "$g"
+	done
+	return "$rc"
+}
+
+mkdir -p /run/m3
+while :; do
+	now=$(date +%s)
+	beat=$((beat + 1))
+	if store /var/spool/app; then spool_ok=$((spool_ok + 1)); else spool_fail=$((spool_fail + 1)); fi
+	if store /var/lib/app/cache; then cache_ok=$((cache_ok + 1)); else cache_fail=$((cache_fail + 1)); fi
+	printf 'spool_ok=%s spool_fail=%s cache_ok=%s cache_fail=%s beat=%s\n' \
+		"$spool_ok" "$spool_fail" "$cache_ok" "$cache_fail" "$beat" >/run/m3/writer.tmp
+	mv /run/m3/writer.tmp /run/m3/writer
+	sleep 1
+done
