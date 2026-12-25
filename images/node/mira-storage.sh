@@ -382,7 +382,8 @@ _ms_unheld() (
 )
 
 # Remove the devices of nodes that are gone. Loop and dm devices go away by themselves; an md array does not, and it
-# keeps its legs. A node is gone when it has an array and none of its dm devices is held by anyone.
+# keeps its legs. A node is gone when it has an array and none of its dm devices is held by anyone, so build arrays
+# on dm devices (ms_disk), not on bare loops.
 ms_sweep() (
 	set +e
 	own=$(ms_id) || return 1
@@ -392,8 +393,11 @@ ms_sweep() (
 		[ "$id" != "$own" ] || continue
 		list=$(ms_list "$id")
 		printf '%s\n' "$list" | grep -q '^md ' || continue
+		# only dm devices show whether they are held: without one, assume the node is alive
+		dms=$(printf '%s\n' "$list" | awk '$1 == "dm" {print $2}')
+		[ -n "$dms" ] || continue
 		held=
-		for n in $(printf '%s\n' "$list" | awk '$1 == "dm" {print $2}'); do
+		for n in $dms; do
 			_ms_unheld "$n" || held=1
 		done
 		[ -z "$held" ] || continue
