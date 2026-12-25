@@ -39,6 +39,12 @@ e=$(ms_disk gone 16)
 [ -z "$(blkid -p -s TYPE -o value "$e")" ]
 mira-storage disk rm gone
 absent
+# loop8 and up: losetup -f says "(lost)" while the node has no /dev node for the loop yet
+losetup() {
+	if [ "$*" = -f ]; then printf '%s (lost)\n' "$(command losetup -f)"; else command losetup "$@"; fi
+}
+ms_disk lost 8 >/dev/null
+unset -f losetup
 trap - EXIT
 ms_teardown
 echo "smoke OK"

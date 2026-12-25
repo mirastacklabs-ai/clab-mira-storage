@@ -128,6 +128,8 @@ ms_loop() (
 	while [ "$i" -lt 10 ]; do
 		i=$((i + 1))
 		d=$(losetup -f) || return 1
+		# "/dev/loop8 (lost)": the VM has the device, this node has no node for it yet
+		d=${d%% *}
 		ms_node "$d" >/dev/null 2>&1 || mknod "$d" b 7 "${d#/dev/loop}" 2>/dev/null || [ -b "$d" ] || return 1
 		if losetup --direct-io="$dio" "$d" "$img" 2>/dev/null; then
 			_ms_hold "$d" || { losetup -d "$d"; return 1; }
