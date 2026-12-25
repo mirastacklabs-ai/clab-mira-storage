@@ -128,6 +128,8 @@ ms_loop() (
 	while [ "$i" -lt 10 ]; do
 		i=$((i + 1))
 		d=$(losetup -f) || return 1
+		# "/dev/loop8 (lost)": the VM has the device, this node has no node for it yet
+		d=${d%% *}
 		ms_node "$d" >/dev/null 2>&1 || mknod "$d" b 7 "${d#/dev/loop}" 2>/dev/null || [ -b "$d" ] || return 1
 		if losetup --direct-io="$dio" "$d" "$img" 2>/dev/null; then
 			_ms_hold "$d" || { losetup -d "$d"; return 1; }
@@ -165,6 +167,48 @@ ms_disk() (
 	_ms_checkname "$1" || return 1
 	l=$(ms_loop "$1-l" "$2") || return 1
 	ms_linear "$1" "$l"
+)
+
+# ms_rm NAME: remove one of this node's disks or dm devices, mounted or not. Missing: nothing to do.
+ms_rm() (
+	set +e
+	_ms_checkname "$1" || return 1
+	n=$(_ms_full "$1") || return 1
+	img=$(ms_dir)/$1-l.img || return 1
+	left=0
+	if dmsetup info "$n" >/dev/null 2>&1; then
+		m=$(ms_majmin "/dev/mapper/$n") || return 1
+		for h in "/sys/dev/block/$m"/holders/*; do
+			[ ! -e "$h" ] || { ms_err "'$1' is in use by ${h##*/} (RAID array or stacked device)"; return 1; }
+		done
+		_ms_umount "$m"
+		_ms_unhold "/dev/mapper/$n"
+		i=0
+		while dmsetup info "$n" >/dev/null 2>&1 && [ "$i" -lt 25 ]; do
+			sleep 0.2
+			i=$((i + 1))
+		done
+		if dmsetup info "$n" >/dev/null 2>&1; then
+			dmsetup remove --noudevsync --force "$n" >&2
+			! dmsetup info "$n" >/dev/null 2>&1 || left=$((left + 1))
+		fi
+	fi
+	if [ "$left" = 0 ] && l=$(_ms_loopof "$img"); then
+		_ms_unhold "$l"
+		i=0
+		while _ms_loopof "$img" >/dev/null && [ "$i" -lt 25 ]; do
+			sleep 0.2
+			i=$((i + 1))
+		done
+		if l=$(_ms_loopof "$img"); then
+			ms_node "$l" >/dev/null && losetup -d "$l" >&2
+			! _ms_loopof "$img" >/dev/null || left=$((left + 1))
+		fi
+	fi
+	# a later disk of the same name starts blank
+	[ "$left" != 0 ] || rm -f "$img"
+	printf 'rm %s left=%s\n' "$1" "$left"
+	[ "$left" = 0 ]
 )
 
 ms_target() (
@@ -340,16 +384,26 @@ ms_teardown() (
 	*) ms_err "bad id '$id'"; return 1 ;;
 	esac
 	_ms_umount "$(_ms_devs "$id")"
-	ms_list "$id" | while read -r type name dev _ slaves; do
+	stuck=$(ms_list "$id" | while read -r type name dev _ slaves; do
 		[ "$type" = md ] || continue
 		ms_node "$dev" >/dev/null || continue
-		mdadm --stop "$dev" >&2 || continue
+		mdadm --stop "$dev" >&2 || { echo "$dev"; continue; }
 		rm -f "/dev/md/$id"-*
 		for s in $(echo "$slaves" | tr ',' ' '); do
 			if n=$(cat "/sys/block/$s/dm/name" 2>/dev/null); then s=/dev/mapper/$n; else s=/dev/$s; fi
 			ms_node "$s" >/dev/null && mdadm --zero-superblock "$s" >/dev/null 2>&1
 		done
-	done
+	done)
+	# Removing the disks under a running array would break it, and dropping their holders would make this node look
+	# dead to another node's sweep: leave them all.
+	if [ -n "$stuck" ]; then
+		for dev in $stuck; do
+			printf 'teardown could not stop %s: it is in use. Stop the process using it, then run teardown again.\n' "$dev"
+		done
+		ms_list "$id" | sed 's/^/teardown left: /'
+		printf 'teardown id=%s left=%s\n' "$id" "$(ms_list "$id" | grep -c .)"
+		return 1
+	fi
 	[ "$id" != "$own" ] || _ms_unhold
 	i=0
 	while [ -n "$(ms_list "$id")" ] && [ "$i" -lt 50 ]; do
@@ -366,6 +420,7 @@ ms_teardown() (
 		[ "$type" = loop ] && ms_node "$dev" >/dev/null && losetup -d "$dev" >&2
 	done
 	left=$(ms_list "$id" | grep -c .)
+	ms_list "$id" | sed 's/^/teardown could not remove: /'
 	printf 'teardown id=%s left=%s\n' "$id" "$left"
 	[ "$left" = 0 ]
 )
@@ -381,9 +436,26 @@ _ms_unheld() (
 	[ "${open:-x}" = "$users" ]
 )
 
-# Remove the devices of nodes that are gone. Loop and dm devices go away by themselves; an md array does not, and it
-# keeps its legs. A node is gone when it has an array and none of its dm devices is held by anyone, so build arrays
-# on dm devices (ms_disk), not on bare loops.
+# True when ID, which has no md array, has loops that no live node can account for: every loop was attached by hand
+# (ms_loop's have autoclear set, so they never outlive their node), none carries a mounted filesystem, and no dm device
+# of ID is held. Anything unreadable counts as alive.
+_ms_stray() (
+	list=$(ms_list "$1")
+	loops=$(printf '%s\n' "$list" | awk '$1 == "loop" {print $2}')
+	[ -n "$loops" ] || return 1
+	for l in $loops; do
+		k=${l##*/}
+		[ "$(cat "/sys/block/$k/loop/autoclear" 2>/dev/null)" = 0 ] || return 1
+		[ ! -e "/sys/fs/ext4/$k" ] || return 1
+	done
+	for n in $(printf '%s\n' "$list" | awk '$1 == "dm" {print $2}'); do
+		_ms_unheld "$n" || return 1
+	done
+)
+
+# Remove the devices of nodes that are gone. Loop and dm devices made by the helper go away by themselves. An md array
+# does not, and it keeps its legs: its node is gone when none of its dm devices is held by anyone, so build arrays on
+# dm devices (ms_disk), not on bare loops. A loop attached by hand stays too (_ms_stray).
 ms_sweep() (
 	set +e
 	own=$(ms_id) || return 1
@@ -392,15 +464,21 @@ ms_sweep() (
 	for id in $(_ms_ids); do
 		[ "$id" != "$own" ] || continue
 		list=$(ms_list "$id")
-		printf '%s\n' "$list" | grep -q '^md ' || continue
-		# only dm devices show whether they are held: without one, assume the node is alive
-		dms=$(printf '%s\n' "$list" | awk '$1 == "dm" {print $2}')
-		[ -n "$dms" ] || continue
-		held=
-		for n in $dms; do
-			_ms_unheld "$n" || held=1
-		done
-		[ -z "$held" ] || continue
+		if printf '%s\n' "$list" | grep -q '^md '; then
+			# only dm devices show whether they are held: without one, assume the node is alive
+			dms=$(printf '%s\n' "$list" | awk '$1 == "dm" {print $2}')
+			[ -n "$dms" ] || continue
+			held=
+			for n in $dms; do
+				_ms_unheld "$n" || held=1
+			done
+			[ -z "$held" ] || continue
+		else
+			# look twice: a live ms_loop sets autoclear a moment after it attaches
+			_ms_stray "$id" || continue
+			sleep 2
+			_ms_stray "$id" || continue
+		fi
 		dead=$dead${dead:+,}$id
 		ms_teardown "$id" >&2 || left=$((left + $(ms_list "$id" | grep -c .)))
 	done
