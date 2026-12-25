@@ -19,9 +19,10 @@ Measured on the arm64 lab VM (kernel 6.8, 4 CPUs, another storage lab running).
 ### t1-device
 
 The saved `device` and `kname` (`dm-N`) name the database volume's dm device, `mount` is `/srv/db` and is mounted from
-it now, and `await_ms` is between 0.85 and 1.25 times the added delay. The delay is 70, 110 or 160 ms, picked at each start;
+it now, and `await_ms` is from 8 ms under to 30 ms over the added delay. The delay is 70, 110 or 160 ms, picked at each start;
 the check reads it from the live table, and from the value kept at start once that table is gone. The accepted windows
-(59.5 to 87.5, 93.5 to 137.5, 136 to 200) do not overlap, so one guess fits at most one delay. Measured:
+(62 to 100, 102 to 140, 152 to 190) do not overlap, so one guess fits at most one delay. The window is absolute because
+the overhead on top of the delay is additive; 30 ms is 1.7 times the worst seen. Measured:
 `device_ok=0` before, `device_ok=1` after. It accepts a right answer typed by hand: ask how the number was read.
 
 ```text
@@ -60,8 +61,16 @@ Broken, per delay, local arm64 with another storage lab running, 3 runs each (`i
 | 110 ms | 114.21 to 117.60 | 114.45 to 118.08 | 116.50 to 119.14 | 1.04 to 1.08 |
 | 160 ms | 167.62 to 168.38 | 168.24 to 169.03 | 168.50 to 170.22 | 1.05 to 1.06 |
 
-The smallest broken value (about 74 ms) is more than twice the 30 ms threshold. The table and CI probe above were taken
-at 100 ms; the new delays are not yet measured on amd64.
+CI probe (run 51849131477), 6 runs of 12 samples per arch, delay picked at random:
+
+| Delay | amd64 broken `w_await_ms` | arm64 broken `w_await_ms` |
+|---|---|---|
+| 70 ms | 71.0 to 87.5 | 71.0 to 71.8 |
+| 110 ms | 111.8 to 111.9 | 111.8 |
+| 160 ms | 166.0 to 168.3 | 166.3 to 167.8 |
+
+Fixed stayed at or under 0.15 on both arches. Half the smallest broken value (71 ms) is 35.5, so the 30 ms threshold
+holds. The first table and CI probe above were taken at a fixed 100 ms delay.
 
 `0.00` means the whole interval took under 1 ms of counted time. A broken check takes about 11 s. `iostat -x` showed
 `r_await` 104 to 106, `w_await` 106 to 107 and `%util` about 100 broken, and `w_await` about 0.5 and `%util` about 1
