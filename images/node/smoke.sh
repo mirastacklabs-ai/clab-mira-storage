@@ -45,16 +45,33 @@ losetup() {
 }
 ms_disk lost 8 >/dev/null
 unset -f losetup
-# teardown with an array in use says so, fails, and leaves the array working
+# teardown with a filesystem or an array in use says so, fails, and leaves both working
 mkfs.ext4 -q "$md"
 mkdir -p /mnt/md
 mount "$md" /mnt/md
+# another process: nothing is unmounted
+sleep 60 >/mnt/md/busy &
+user=$!
+if out=$(ms_teardown); then exit 1; fi
+printf '%s\n' "$out" | grep -q "^teardown could not unmount /mnt/md: in use by $user/sleep\\."
+findmnt -rn /mnt/md >/dev/null
+findmnt -rn /mnt/smoke >/dev/null
+kill "$user"
+wait "$user" || :
+# this shell: the plain umount fails, and is not made lazy
 exec 3>/mnt/md/busy
+if out=$(ms_teardown); then exit 1; fi
+printf '%s\n' "$out" | grep -q '^teardown could not unmount /mnt/md: in use by '
+findmnt -rn /mnt/md >/dev/null
+echo still-writable >&3
+exec 3>&-
+# the array itself, not mounted
+umount /mnt/md
+exec 3<"$md"
 if out=$(ms_teardown); then exit 1; fi
 printf '%s\n' "$out" | grep -q '^teardown could not stop /dev/md'
 [ "$(ms_target r1a)" = linear ]
-echo still-writable >&3
-exec 3>&-
+exec 3<&-
 trap - EXIT
 ms_teardown
 echo "smoke OK"

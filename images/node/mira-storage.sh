@@ -365,15 +365,75 @@ _ms_unhold() (
 	return 0
 )
 
-_ms_umount() (
-	set +e
+# Mount targets of the devices "major:minor"..., deepest first.
+_ms_mounts() (
 	devs=" $(echo "$1" | tr '\n' ' ') "
 	findmnt -rn -o MAJ:MIN,TARGET | while read -r m t; do
 		case $devs in *" $m "*) printf '%b\n' "$t" ;; esac
-	done | sort -r | while read -r t; do
+	done | sort -r
+)
+
+_ms_umount() (
+	set +e
+	_ms_mounts "$1" | while read -r t; do
 		umount "$t" 2>/dev/null || umount -l "$t"
 	done
 )
+
+_ms_ppid() {
+	awk '/^PPid:/ {print $2}' "/proc/$1/status" 2>/dev/null
+}
+
+# "pid/comm ..." of the processes using the filesystem at TARGET. This process and its parents do not count; with
+# "parents" given, those from the top shell up do.
+_ms_users() (
+	self=" "
+	p=$(sh -c 'echo $PPID')
+	while [ "${p:-0}" -gt 0 ]; do
+		[ "$p" != "$$" ] || [ -z "${2:-}" ] || break
+		self="$self$p "
+		p=$(_ms_ppid "$p")
+	done
+	users=
+	IFS=' '
+	for p in $(fuser -m "$1" 2>/dev/null); do
+		case $self in *" $p "*) continue ;; esac
+		c=$(cat "/proc/$p/comm" 2>/dev/null) || continue
+		users=$users${users:+ }$p/$c
+	done
+	printf '%s' "$users"
+)
+
+_ms_busy() {
+	printf 'teardown could not unmount %s: in use by %s. Stop the process using it, then run teardown again.\n' "$1" "$2"
+}
+
+# Unmount the devices "major:minor"..., never lazily. Nothing is unmounted while another process uses any of them;
+# a umount that this shell or a parent blocks fails below.
+_ms_unmount() (
+	set +e -f
+	targets=$(_ms_mounts "$1")
+	IFS='
+'
+	busy=0
+	for t in $targets; do
+		u=$(_ms_users "$t")
+		[ -z "$u" ] || { _ms_busy "$t" "$u"; busy=1; }
+	done
+	[ "$busy" = 0 ] || return 1
+	for t in $targets; do
+		umount "$t" 2>/dev/null && continue
+		u=$(_ms_users "$t" parents)
+		_ms_busy "$t" "${u:-unknown}"
+		return 1
+	done
+)
+
+# What teardown ID leaves behind when it gives up.
+_ms_left() {
+	ms_list "$1" | sed 's/^/teardown left: /'
+	printf 'teardown id=%s left=%s\n' "$1" "$(ms_list "$1" | grep -c .)"
+}
 
 ms_teardown() (
 	set +e
@@ -383,7 +443,9 @@ ms_teardown() (
 	mst????????????) ;;
 	*) ms_err "bad id '$id'"; return 1 ;;
 	esac
-	_ms_umount "$(_ms_devs "$id")"
+	# our subshells must not be the reason a filesystem is busy
+	cd / || return 1
+	_ms_unmount "$(_ms_devs "$id")" || { _ms_left "$id"; return 1; }
 	stuck=$(ms_list "$id" | while read -r type name dev _ slaves; do
 		[ "$type" = md ] || continue
 		ms_node "$dev" >/dev/null || continue
@@ -400,8 +462,7 @@ ms_teardown() (
 		for dev in $stuck; do
 			printf 'teardown could not stop %s: it is in use. Stop the process using it, then run teardown again.\n' "$dev"
 		done
-		ms_list "$id" | sed 's/^/teardown left: /'
-		printf 'teardown id=%s left=%s\n' "$id" "$(ms_list "$id" | grep -c .)"
+		_ms_left "$id"
 		return 1
 	fi
 	[ "$id" != "$own" ] || _ms_unhold

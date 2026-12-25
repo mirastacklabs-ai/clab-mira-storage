@@ -85,8 +85,8 @@ docker --context <context> run --rm --privileged ghcr.io/mirastacklabs-ai/mira-s
 It prints `sweep dead=<ids or none> left=<n>` and leaves running nodes alone. Restarting the VM (`mira vm down`, then
 `mira vm up`) clears everything.
 
-If `mira-storage teardown` prints `teardown could not stop /dev/mdN`, something still uses the array. Stop that
-process, or unmount the filesystem, and run it again.
+If `mira-storage teardown` prints `teardown could not unmount <target>` or `teardown could not stop /dev/mdN`,
+something still uses the filesystem or the array. Stop that process and run it again.
 
 ## Commands on a volume hang
 

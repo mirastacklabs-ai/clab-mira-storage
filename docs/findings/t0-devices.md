@@ -36,8 +36,9 @@ dead node's hand loop too; it needs no such guess, because it asks Docker which 
 
 ## Teardown in a live node
 
-If an array is in use, `mira-storage teardown` prints `teardown could not stop /dev/mdN: ...`, fails, and leaves every
-device of the node as it is. It kills no process of the learner's.
+If a mounted filesystem is in use, `mira-storage teardown` prints `teardown could not unmount <target>: ...`; if an
+array is, `teardown could not stop /dev/mdN: ...`. It then fails and leaves the node's devices as they are. It never
+unmounts lazily and kills no process of the learner's.
 
 ## Loop devices 8 and up
 
