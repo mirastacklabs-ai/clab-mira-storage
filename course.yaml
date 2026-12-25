@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+id: storage
+title: "Linux Storage"
+version: 0.1.0
+core: ">=0.3.0"
+requires: [compute, memory]
+vm:
+  profile: default
+  modules: [loop, dm_delay, dm_flakey, raid1]
+teacher: teacher/instructions.md
+show_allowlist: ["df -h", "df -i", "lsblk", "iostat -x 1 3", "cat /proc/mdstat", "mount", "cat /proc/*"]
