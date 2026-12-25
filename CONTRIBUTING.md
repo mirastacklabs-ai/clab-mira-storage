@@ -61,3 +61,50 @@ removes those of dead nodes ([findings](docs/findings/t0-devices.md)).
 - A privileged node sees every block device of the VM in `lsblk` and `blkid`. Filesystem labels can repeat across
   labs; UUIDs and this node's `mira-storage id` prefix do not.
 - Every topology sets `topology.defaults.kind: linux` and every `lab.yaml` sets `telemetry: false`.
+
+## Parallel work
+
+One worktree per branch under `<main checkout>-wt/`, merged into the integration branch, then removed. Edit only your
+lab's directory; shared files go through the controller. Do not start two labs at the same moment: containerlab can
+fail with `network clab not found`. The gate and CI run labs one at a time.
+
+Check the VM for leftovers before releasing a slot: your lab stopped, none of your containers in
+`docker --context colima-mira-storage ps -a`, `make leak-check` clean and no background jobs of yours.
+
+## Devices
+
+- Lab scripts create devices only through `/usr/local/lib/mira-storage.sh` (`ms_disk`, `ms_dm`, `ms_retable`,
+  `ms_md`, `ms_rm`). `make contract-check` rejects `losetup -f`, `dmsetup create` and `mdadm --create` in lab files.
+- Back devices only with files inside the node. Never touch real devices.
+- No global `sync`, no `drop_caches`, no `/proc/sys` writes: they act on the whole VM. Use `sync -f <path>`.
+- Build md arrays on dm devices, never on bare loops, or the sweep cannot tell that their node is gone.
+
+## The node image
+
+Only the controller changes `images/node/` and builds it (`make image image-smoke`). Ask for a package or helper
+function with the exact diff. Every topology pins the image by the course version, which `make version-check` enforces.
+
+## Timing thresholds
+
+A threshold is at least 1.5 times the worst fixed value and at most 0.5 times the best broken value (reversed when
+higher is better), over at least 5 broken and 5 fixed runs on each architecture. Record the measured ranges in the
+lab's `teacher.md`. Use per-interval kernel counters, never a sliding window.
+
+Do not run timing copies side by side on one VM: they disturb each other. `.github/workflows/probe.yml` measures on
+separate runners, as a matrix of arch, lab, broken or fixed, and run. Push a temporary `probe/<name>` branch (with a
+draft PR), read the values, then delete both. It sets no threshold.
+
+## Files shared with M8
+
+M8 carries byte-identical copies of files from earlier labs, listed in `SYNC_M8` in the `Makefile`. After changing a
+source file, run `make sync-m8`; `make lint` fails on drift (`sync-m8-check`).
+
+## Release
+
+1. `course.yaml` `version` and every topology's image tag agree (`make version-check`).
+2. `make lint`, and `make verify` with no other lab running (it ends with `leak-check STRICT=1`).
+3. Open the PR; CI must be green on both architectures. The owner merges.
+4. With the owner's confirmation, tag on `main`: `git tag -s v<version> -m "storage v<version>"` and push the tag.
+5. The release workflow runs CI, pushes the multi-arch image, then publishes `course.tar.gz` and its checksum. After
+   the first release, make the GHCR package `mira-storage-node` public by hand.
+6. Check from a clean `MIRA_LAB_HOME`: `mira course add storage`, then `mira lab verify storage/m1`.
