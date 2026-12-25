@@ -64,7 +64,7 @@ await_ms=<the write latency you measured, in milliseconds>
 ## Task 2: Make the database fast again
 
 Find what adds the wait and remove it, so that write latency is back to normal. Keep the data where it is: same
-device, same filesystem, same contents. `m5-db` keeps running.
+device, same filesystem, same contents. `m5-db` keeps running. Reads are graded as well as writes.
 
 Check your work with `mira lab check`; `mira lab hint --check <check-id>` helps with one check.
 
@@ -72,5 +72,5 @@ Check your work with `mira lab check`; `mira lab hint --check <check-id>` helps 
 
 | Real | Modelled or limited |
 |---|---|
-| The kernel block layer's accounting, device-mapper and its `delay` target, ext4 | The slow device is a fixed added delay; a real slow disk varies |
+| The kernel block layer's accounting, device-mapper, ext4 | The slow device is emulated in the kernel's block layer; the latency is real kernel I/O time |
 | `iostat`, `pidstat`, `lsblk`, `dmsetup`, PSI | The disks are files on the VM's disk, so latency numbers depend on the host |

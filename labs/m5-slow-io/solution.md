@@ -31,7 +31,8 @@ dmsetup resume --noudevsync "$n"
 sh /opt/lab/check-await.sh /srv/db; echo
 ```
 
-A `delay` table with 0 ms over the same loop device works too.
+The table must be one `linear` line with offset 0 over that loop device; a `delay` table, even with 0 ms, does not pass
+`t2-same`.
 
 ## Apply it all
 

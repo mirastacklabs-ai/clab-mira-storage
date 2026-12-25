@@ -28,7 +28,7 @@ written() { awk '$1 == "write_bytes:" {print $2}' "/proc/$1/io"; }
 # completed reads and their milliseconds
 reads() { awk '{print $1, $4}' "/sys/dev/block/$mm/stat"; }
 
-# one disk underneath, mapped by a table of one line
+# one disk underneath, mapped straight through by a table of one line
 layout() {
 	n=$(ms_id)-db
 	mm=$(ms_majmin "/dev/mapper/$n") || return 1
@@ -38,7 +38,8 @@ layout() {
 	[ -n "$loop" ] || return 1
 	loop=$(ms_majmin "$loop") || return 1
 	[ "$loop" = "$(cat "$t/db_loop_majmin")" ] || return 1
-	[ "$(dmsetup table "$n" | wc -l)" -eq 1 ] || return 1
+	# exactly one line, a linear target over the whole volume, at offset 0 of the recorded loop
+	[ "$(dmsetup table "$n")" = "0 $(blockdev --getsz "/dev/mapper/$n") linear $loop 0" ] || return 1
 	deps=$(dmsetup deps -o devno "$n" | sed -n 's/^1 dependencies[[:space:]]*: (\([0-9]*\), \([0-9]*\))$/\1:\2/p')
 	[ "$deps" = "$loop" ]
 }

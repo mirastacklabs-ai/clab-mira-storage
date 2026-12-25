@@ -48,13 +48,13 @@ checks:
       number: {regex: '^same_ok=([0-9]+)', op: "==", value: 1}
     hints:
       - "The data must stay on the same device, and the database must work normally again, reads included."
-      - "`dmsetup table` must still name the same loop device (its major:minor), and `/run/m5/db.stat` must keep counting."
+      - "`dmsetup table` must map the same loop device (its major:minor) straight through, and `/run/m5/db.stat` must keep counting."
 solution:
   - task: t1
     node: node
-    timeout: 60s
+    timeout: 30s
     cmd: |-
-      . /usr/local/lib/mira-storage.sh; d=/dev/mapper/$(ms_id)-db; sh /opt/lab/check-device.sh 2>/dev/null | grep -q 'device_ok=1' || { w=$(sh /opt/lab/check-await.sh /srv/db 2>/dev/null | sed 's/^w_await_ms=//'); awk -v w="$w" 'BEGIN {exit !(w != "NA" && w >= 10)}' || w=$(cat /run/mira-storage/m5/delay_ms); printf 'device=%s\nkname=%s\nmount=/srv/db\nawait_ms=%s\n' "$d" "$(ms_sysname "$d")" "$w" > /root/results/m5-slow.txt; }; out=$(sh /opt/lab/check-device.sh 2>&1); echo "$out" | grep -q 'device_ok=1' || { echo "diag: $out"; cat /root/results/m5-slow.txt; iostat -dx 1 1; exit 1; }
+      . /usr/local/lib/mira-storage.sh; d=/dev/mapper/$(ms_id)-db; printf 'device=%s\nkname=%s\nmount=/srv/db\nawait_ms=%s\n' "$d" "$(ms_sysname "$d")" "$(cat /run/mira-storage/m5/delay_ms)" > /root/results/m5-slow.txt; out=$(sh /opt/lab/check-device.sh 2>&1); echo "$out" | grep -q 'device_ok=1' || { echo "diag: $out"; cat /root/results/m5-slow.txt; iostat -dx 1 1; exit 1; }
   - task: t2
     node: node
     timeout: 90s

@@ -34,12 +34,21 @@ Ask: "Which column says how long one request takes, and which says how much data
 ### t2-await
 
 Average write wait on `/srv/db`: 10 synced 4 KiB direct writes per interval, best of 3 intervals, from the device's
-`stat` counters. Threshold: under 30 ms (provisional until the CI probe on both arches).
+`stat` counters. Threshold: under 30 ms (final).
 
 | State | Runs | `w_await_ms` (best of 3) | Single intervals |
 |---|---|---|---|
 | broken (100 ms delay) | 10 | 103.82 to 107.82 | 103.82 to 110.74 |
 | fixed (`linear`) | 13 | 0.00 to 0.51 | 0.00 to 0.75 |
+
+CI probe (run 51843079500), 6 runs of 12 samples per arch for each state:
+
+| Arch | broken `w_await_ms` | fixed `w_await_ms` |
+|---|---|---|
+| amd64 | 103.06 to 103.91 | 0 to 0.15 |
+| arm64 | 102.98 to 104.48 | 0 to 0.20 |
+
+The worst fixed value seen anywhere is 0.51 (local arm64).
 
 `0.00` means the whole interval took under 1 ms of counted time. A broken check takes about 11 s. `iostat -x` showed
 `r_await` 104 to 106, `w_await` 106 to 107 and `%util` about 100 broken, and `w_await` about 0.5 and `%util` about 1
@@ -48,11 +57,11 @@ Ask: "What does a request have to pass through between ext4 and the file that is
 
 ### t2-same
 
-`/srv/db` is mounted from the original device with the original filesystem UUID; that device's table is one line with
-one dependency, the original loop device; the first 16 MiB of `table.dat` are unchanged; `m5-db` is running on it and
+`/srv/db` is mounted from the original device with the original filesystem UUID; that device's table is one `linear` line at
+offset 0 with one dependency, the original loop device; the first 16 MiB of `table.dat` are unchanged; `m5-db` is running on it and
 writing; and reads completed during the check took under 10 ms on average. Measured: `same_ok=0` before (reads
 averaged 103 to 107 ms), `same_ok=1` after (0.00 to 0.25 ms); 0 for a copy mounted over `/srv/db`, a table on another or a second disk, a new filesystem,
-a table that still delays reads, or a stopped `m5-db`.
+a table that is not `linear` (a `delay` table, even with small or zero delays), or a stopped `m5-db`.
 Ask: "What would a copy to the fast volume have cost the users?"
 
 ## Sim pitfalls
