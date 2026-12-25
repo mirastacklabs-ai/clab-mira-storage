@@ -13,7 +13,7 @@ mkfs.ext4 -q -L smoke "$d"
 mkdir -p /mnt/smoke
 mount "$d" /mnt/smoke
 fio --name=smoke --directory=/mnt/smoke --size=4M --rw=write --bs=64k --fsync=1 --output-format=terse >/dev/null
-echo "$(ms_stat "$d")"
+ms_stat "$d"
 umount /mnt/smoke
 mount "$d" /mnt/smoke
 [ "$(ms_retable smoke "0 $(blockdev --getsz "$d") delay $(ms_backing smoke) 0 5")" = delay ]

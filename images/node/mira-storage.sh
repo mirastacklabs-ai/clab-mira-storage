@@ -347,7 +347,7 @@ ms_teardown() (
 		rm -f "/dev/md/$id"-*
 		for s in $(echo "$slaves" | tr ',' ' '); do
 			if n=$(cat "/sys/block/$s/dm/name" 2>/dev/null); then s=/dev/mapper/$n; else s=/dev/$s; fi
-			ms_node "$s" >/dev/null && mdadm --zero-superblock "$s" >&2
+			ms_node "$s" >/dev/null && mdadm --zero-superblock "$s" >/dev/null 2>&1
 		done
 	done
 	[ "$id" != "$own" ] || _ms_unhold
