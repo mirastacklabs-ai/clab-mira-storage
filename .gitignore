@@ -12,3 +12,9 @@
 
 # OS / editor
 .DS_Store
+
+# Build and dev-loop output
+.dev/
+course.tar.gz
+course.tar.gz.sha256
+*.tar.zst
