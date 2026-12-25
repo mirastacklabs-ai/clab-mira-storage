@@ -298,7 +298,7 @@
 
 > Bridge: fast writes, but are they safe?
 
-## M6: fsync and durability
+## M6: Saved entries that vanish
 
 ### 1. Concept
 
@@ -337,7 +337,7 @@
 
 - `fdatasync` before the acknowledgement
 - Or `O_DSYNC`, or a batch synced before its acknowledgements
-- Test with the same crash
+- Keep `write()` or `pwrite()` for the ledger, and test with the same crash
 
 > Group commit: fewer syncs, later acknowledgements.
 

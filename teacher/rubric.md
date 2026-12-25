@@ -67,7 +67,7 @@ Checks: `t1-device`, `t2-await`, `t2-same`. Results: `m5-slow.txt`.
 
 Checks: `t1-loss`, `t2-durable`, `t2-proof`. Results: `m6-loss.txt`.
 
-Read the source: a single sync at exit can pass the checks but acknowledges before the data is durable; score Fix at most 1. <!-- confirm against the built lab -->
+`t2-durable` fails a sync after the acknowledgement and a single sync at exit (both `lost=95`). It also fails, by design, `mmap` with `msync`, `io_uring` and AIO: the ledger must be written with `write()` or `pwrite()`.
 
 | Criterion | 1 | 2 | 3 |
 |---|---|---|---|
