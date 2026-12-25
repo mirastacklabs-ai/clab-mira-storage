@@ -8,32 +8,42 @@ set -eu
 t=/run/mira-storage/m5
 mkdir -p /root/results /run/mira /run/m5 /srv/db /srv/cache "$t"
 
-cp -r /opt/lab/src /root/m5-slow-io-src
+mkdir -p /root/m5-slow-io-src
+cp -r /opt/lab/src/. /root/m5-slow-io-src/
 make -s -f /usr/local/share/mira-storage/app.mk -C /root/m5-slow-io-src install
 
-if [ ! -f "$t/table.sum" ]; then
-	db=$(ms_disk db 256)
-	cache=$(ms_disk cache 256)
+db=$(ms_disk db 256)
+cache=$(ms_disk cache 256)
+
+# DEV DIR: a filesystem on DEV, mounted on DIR, unless something is mounted there already
+volume() {
+	findmnt -rn --mountpoint "$2" >/dev/null && return 0
 	# no lazy initialisation: nothing but the lab's programs writes to these volumes later
-	mkfs.ext4 -q -E lazy_itable_init=0,lazy_journal_init=0 "$db"
-	mkfs.ext4 -q -E lazy_itable_init=0,lazy_journal_init=0 "$cache"
-	mount "$db" /srv/db
-	mount "$cache" /srv/cache
+	blkid -p "$1" >/dev/null 2>&1 || mkfs.ext4 -q -E lazy_itable_init=0,lazy_journal_init=0 "$1"
+	mount "$1" "$2"
+}
+volume "$db" /srv/db
+volume "$cache" /srv/cache
+
+if [ ! -f "$t/table.sum" ]; then
 	# 16 MiB of rows, then 16 MiB of already allocated space for new ones
 	dd if=/dev/urandom of=/srv/db/table.dat bs=1M count=16 status=none
 	dd if=/dev/zero of=/srv/db/table.dat bs=1M seek=16 count=16 conv=notrunc status=none
 	sync -f /srv/db
 
+	ms=100
 	loop=$(ms_backing db)
 	size=$(blockdev --getsz "$db")
-	ms_retable db "0 $size delay $loop 0 30 $loop 0 30 $loop 0 30" >/dev/null
+	ms_retable db "0 $size delay $loop 0 $ms $loop 0 $ms $loop 0 $ms" >/dev/null
 
 	ms_majmin "$db" >"$t/db_majmin"
 	printf '%s\n' "$loop" >"$t/db_loop_majmin"
 	ms_majmin "$cache" >"$t/cache_majmin"
+	printf '%s\n' "$ms" >"$t/delay_ms"
+	blkid -p -s UUID -o value "$db" >"$t/db_uuid"
 	sum=$(head -c 16777216 /srv/db/table.dat | sha256sum)
 	printf '%s\n' "${sum%% *}" >"$t/table.sum"
-	chmod 0400 "$t/db_majmin" "$t/db_loop_majmin" "$t/cache_majmin" "$t/table.sum"
+	chmod 0400 "$t/db_majmin" "$t/db_loop_majmin" "$t/cache_majmin" "$t/delay_ms" "$t/db_uuid" "$t/table.sum"
 fi
 
 pgrep -x m5-db >/dev/null ||

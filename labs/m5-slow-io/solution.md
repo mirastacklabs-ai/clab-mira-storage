@@ -5,12 +5,13 @@ Run these on the node (`mira lab shell node`).
 ## Task 1: Find the slow device
 
 ```sh
-iostat -x 1 5                        # one dm device has w_await near 30 ms; the busiest by wkB/s does not
+iostat -x 1 5                        # one dm device has w_await near 100 ms; the busiest by wkB/s does not
 lsblk -o NAME,MAJ:MIN,SIZE,MOUNTPOINT
 dmsetup ls --tree
 d=/dev/mapper/$(mira-storage id)-db
 dmsetup table "${d##*/}"             # target: delay
-printf 'device=%s\nmount=/srv/db\nawait_ms=%s\n' "$d" 30 > /root/results/m5-slow.txt   # use the value you saw
+k=$(lsblk -dno KNAME "$d")           # dm-N
+printf 'device=%s\nkname=%s\nmount=/srv/db\nawait_ms=%s\n' "$d" "$k" 100 > /root/results/m5-slow.txt   # the value you saw
 ```
 
 The `fio` job on `/srv/cache` moves about 2 MiB/s, far more than the database, and its requests are fast.

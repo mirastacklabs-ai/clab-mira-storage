@@ -56,14 +56,15 @@ Save `/root/results/m5-slow.txt`:
 
 ```text
 device=<the slow device>
+kname=<its kernel name, dm-N>
 mount=<its mount point>
 await_ms=<the write latency you measured, in milliseconds>
 ```
 
 ## Task 2: Make the database fast again
 
-Bring the database volume's write latency back to normal. Keep the data where it is: same device, same filesystem,
-same contents. `m5-db` keeps running.
+Find what adds the wait and remove it, so that write latency is back to normal. Keep the data where it is: same
+device, same filesystem, same contents. `m5-db` keeps running.
 
 Check your work with `mira lab check`; `mira lab hint --check <check-id>` helps with one check.
 

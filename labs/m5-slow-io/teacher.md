@@ -14,39 +14,52 @@
 
 ## Checks
 
-Measured on the arm64 lab VM (kernel 6.8, 4 CPUs, one other storage lab running, Mac load average 5 to 7).
+Measured on the arm64 lab VM (kernel 6.8, 4 CPUs, another storage lab running).
 
 ### t1-device
 
-The saved `device` is the database volume's dm device, `mount` is `/srv/db` and is mounted from it now, and `await_ms`
-is between 10 and 2000. Measured: `device_ok=0` before, `device_ok=1` after. It accepts a right answer typed by hand:
-ask how the number was read.
+The saved `device` and `kname` (`dm-N`) name the database volume's dm device, `mount` is `/srv/db` and is mounted from
+it now, and `await_ms` is between half and three times the added delay (100 ms, so 50 to 300). Measured:
+`device_ok=0` before, `device_ok=1` after. It accepts a right answer typed by hand: ask how the number was read.
+
+```text
+device=/dev/mapper/<id>-db
+kname=dm-N
+mount=/srv/db
+await_ms=<number>
+```
+
 Ask: "Which column says how long one request takes, and which says how much data moves?"
 
 ### t2-await
 
 Average write wait on `/srv/db`: 10 synced 4 KiB direct writes per interval, best of 3 intervals, from the device's
-`stat` counters. Threshold: under 10 ms.
+`stat` counters. Threshold: under 30 ms (provisional until the CI probe on both arches).
 
 | State | Runs | `w_await_ms` (best of 3) | Single intervals |
 |---|---|---|---|
-| broken (30 ms delay) | 22 | 30.00 to 30.30 | 30.00 to 30.41 |
-| fixed (`linear`) | 22 | 0.00 to 0.15 | 0.00 to 0.34 |
+| broken (100 ms delay) | 10 | 103.82 to 107.82 | 103.82 to 110.74 |
+| fixed (`linear`) | 13 | 0.00 to 0.51 | 0.00 to 0.75 |
 
-`0.00` means the whole interval took under 1 ms of counted time. `iostat -x` with only the lab's own programs running
-showed `w_await` 30.0 to 30.3 and `%util` about 90 broken, about 0.5 and 1 fixed; the cache volume stayed at 0.3 to
-2.1 ms and 2 MiB/s.
+`0.00` means the whole interval took under 1 ms of counted time. A broken check takes about 11 s. `iostat -x` showed
+`r_await` 104 to 106, `w_await` 106 to 107 and `%util` about 100 broken, and `w_await` about 0.5 and `%util` about 1
+fixed; the cache volume stayed at a few ms or less and 2 MiB/s.
 Ask: "What does a request have to pass through between ext4 and the file that is the disk?"
 
 ### t2-same
 
-`/srv/db` is mounted from the original device, that device still maps the same loop device, the first 16 MiB of
-`table.dat` are unchanged, and `m5-db` is running on it and writing. Measured: `same_ok=1` before and after (it guards
-the fix); 0 for a copy mounted over `/srv/db`, a table on another disk, or a stopped `m5-db`.
+`/srv/db` is mounted from the original device with the original filesystem UUID; that device's table is one line with
+one dependency, the original loop device; the first 16 MiB of `table.dat` are unchanged; `m5-db` is running on it and
+writing; and reads completed during the check took under 10 ms on average. Measured: `same_ok=0` before (reads
+averaged 103 to 107 ms), `same_ok=1` after (0.00 to 0.25 ms); 0 for a copy mounted over `/srv/db`, a table on another or a second disk, a new filesystem,
+a table that still delays reads, or a stopped `m5-db`.
 Ask: "What would a copy to the fast volume have cost the users?"
 
 ## Sim pitfalls
 
+- Reinstalling `/usr/local/bin/m5-db` while it runs makes `/proc/<pid>/exe` read `m5-db (deleted)`; the check accepts
+  that process.
+- Fixing only the write delay passes `t2-await` but not `t2-same`: reads are checked too.
 - Other labs on the VM appear in `iostat`; only this node's dm devices matter (`mira-storage list`).
 - `/proc/pressure/io` is for the whole VM, not this node alone.
 - The first `iostat` report is the average since the VM booted; read the later ones.

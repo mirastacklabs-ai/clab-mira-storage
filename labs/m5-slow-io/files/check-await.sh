@@ -13,8 +13,8 @@ na() {
 
 mnt=${1:-}
 [ -n "$mnt" ] || na "usage: check-await.sh MOUNT"
-dev=$(findmnt -n -o MAJ:MIN --mountpoint "$mnt" | tail -n1 | tr -d ' ')
-[ -n "$dev" ] || na "nothing is mounted on $mnt"
+# the device the path is really on; a mount table lookup can name a mount that something else now covers
+dev=$(stat -c '%Hd:%Ld' "$mnt") || na "no such directory: $mnt"
 stat=/sys/dev/block/$dev/stat
 [ -r "$stat" ] || na "$mnt is not on a block device"
 
