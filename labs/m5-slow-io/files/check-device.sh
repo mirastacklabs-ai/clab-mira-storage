@@ -27,7 +27,7 @@ check() {
 	# the live table's value while it has one, else the one kept at start
 	d=$(dmsetup table "$(ms_id)-db" | awk '$3 == "delay" {print $9}')
 	[ "${d:-0}" -gt 0 ] || d=$(($(cat "$t/p1") / 1000))
-	get await_ms | awk -v d="$d" '!/^[0-9]+(\.[0-9]+)?$/ {exit 1} {exit !($1 >= d * 0.85 && $1 <= d * 1.25)}' ||
+	get await_ms | awk -v d="$d" '!/^[0-9]+(\.[0-9]+)?$/ {exit 1} {exit !($1 >= d - 8 && $1 <= d + 30)}' ||
 		{ echo "await_ms= is not the wait of the slow device, in milliseconds" >&2; return 1; }
 }
 
