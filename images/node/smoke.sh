@@ -25,6 +25,36 @@ ms_list
 ms_list | grep -q '^md '
 ms_holders
 [ -b "$md" ]
+absent() { case $(ms_list) in *-gone*) return 1 ;; esac; }
+# ms_rm: a mounted disk goes, a missing one is a no-op, the same name starts blank again
+e=$(ms_disk gone 16)
+mkfs.ext4 -q "$e"
+mkdir -p /mnt/gone
+mount "$e" /mnt/gone
+[ "$(ms_rm gone)" = "rm gone left=0" ]
+[ -z "$(findmnt -rn /mnt/gone)" ]
+absent
+[ "$(ms_rm gone)" = "rm gone left=0" ]
+e=$(ms_disk gone 16)
+[ -z "$(blkid -p -s TYPE -o value "$e")" ]
+mira-storage disk rm gone
+absent
+# loop8 and up: losetup -f says "(lost)" while the node has no /dev node for the loop yet
+losetup() {
+	if [ "$*" = -f ]; then printf '%s (lost)\n' "$(command losetup -f)"; else command losetup "$@"; fi
+}
+ms_disk lost 8 >/dev/null
+unset -f losetup
+# teardown with an array in use says so, fails, and leaves the array working
+mkfs.ext4 -q "$md"
+mkdir -p /mnt/md
+mount "$md" /mnt/md
+exec 3>/mnt/md/busy
+if out=$(ms_teardown); then exit 1; fi
+printf '%s\n' "$out" | grep -q '^teardown could not stop /dev/md'
+[ "$(ms_target r1a)" = linear ]
+echo still-writable >&3
+exec 3>&-
 trap - EXIT
 ms_teardown
 echo "smoke OK"

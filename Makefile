@@ -23,6 +23,7 @@ MDLINT_IMAGE     ?= davidanson/markdownlint-cli2:v0.24.2@sha256:c768e94d8bb161c4
 SHELLCHECK_IMAGE ?= koalaman/shellcheck:v0.10.0@sha256:2097951f02e735b613f4a34de20c40f937a6c8f18ecb170612c88c34517221fb
 YAMLLINT_IMAGE   ?= cytopia/yamllint:latest@sha256:3e9eb827ab2b12a5ea5f49d4257bb3aca94bba9f1ba427c8bc7f2456385a5204
 TAR_IMAGE        ?= debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+JQ_IMAGE         ?= ghcr.io/jqlang/jq:1.7.1@sha256:096b83865ad59b5b02841f103f83f45c51318394331bf1995e187ea3be937432
 
 UID_GID := $(shell id -u):$(shell id -g)
 RUN      = $(DOCKER) run --rm --user $(UID_GID) -v "$(CURDIR)":/w -w /w
@@ -33,7 +34,15 @@ SYNC_M8 := m4-deleted-open-file:src/m4-svc.c m4-deleted-open-file:m4-rotate m5-s
 
 .DEFAULT_GOAL := help
 .PHONY: help lint lint-md lint-sh lint-yaml version-check contract-check sync-m8 sync-m8-check validate dev-mira \
-        image image-smoke course.tar.gz verify leak-check leak-sweep
+        image image-smoke course.tar.gz verify leak-check leak-sweep tutor-smoke panel-smoke clean
+
+SMOKE = MIRA="$(MIRA)" LAB_CONTEXT=$(LAB_CONTEXT) LAB_DOCKER="$(LAB_DOCKER)" JQ="$(DOCKER) run --rm -i $(JQ_IMAGE)"
+
+tutor-smoke: dev-mira ## Drive `mira mcp` against the running lab (no model, no API key)
+	$(SMOKE) sh scripts/tutor-smoke.sh
+
+panel-smoke: dev-mira ## Check `mira lab panel` (port 13111) against the running lab
+	$(SMOKE) sh scripts/panel-smoke.sh
 
 help: ## Show this help
 	@awk 'BEGIN{FS=":.*## "} /^[a-zA-Z0-9_.-]+:.*## /{printf "  \033[36m%-15s\033[0m %s\n",$$1,$$2}' $(MAKEFILE_LIST)
@@ -119,6 +128,9 @@ leak-check: ## Fail if a lab node that is gone left a loop, dm or md device (STR
 
 leak-sweep: ## Remove the devices of lab nodes that are gone, then leak-check
 	STRICT=$(STRICT) $(LEAK) sweep
+
+clean: ## Remove the packaged course and smoke logs, by name (the rest of .dev/ stays)
+	rm -f course.tar.gz course.tar.gz.sha256 .dev/mcp.out .dev/mcp.err .dev/panel.log
 
 course.tar.gz: ## Package the course
 	$(RUN) -e SOURCE_DATE_EPOCH=$(shell git log -1 --format=%ct) $(TAR_IMAGE) sh -c \

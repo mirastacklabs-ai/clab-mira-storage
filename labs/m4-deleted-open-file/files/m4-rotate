@@ -1,0 +1,11 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Usage: m4-rotate DIR. Rotates DIR/app.log to DIR/app.log.1.gz.
+set -eu
+
+if [ -e "$1/app.log.1" ] || [ -e "$1/app.log.1.gz" ]; then
+	echo "m4-rotate: $1 already has app.log.1 or app.log.1.gz; move it away first" >&2
+	exit 1
+fi
+mv "$1/app.log" "$1/app.log.1"
+gzip -f "$1/app.log.1"
