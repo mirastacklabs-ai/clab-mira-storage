@@ -436,9 +436,26 @@ _ms_unheld() (
 	[ "${open:-x}" = "$users" ]
 )
 
-# Remove the devices of nodes that are gone. Loop and dm devices go away by themselves; an md array does not, and it
-# keeps its legs. A node is gone when it has an array and none of its dm devices is held by anyone, so build arrays
-# on dm devices (ms_disk), not on bare loops.
+# True when ID, which has no md array, has loops that no live node can account for: every loop was attached by hand
+# (ms_loop's have autoclear set, so they never outlive their node), none carries a mounted filesystem, and no dm device
+# of ID is held. Anything unreadable counts as alive.
+_ms_stray() (
+	list=$(ms_list "$1")
+	loops=$(printf '%s\n' "$list" | awk '$1 == "loop" {print $2}')
+	[ -n "$loops" ] || return 1
+	for l in $loops; do
+		k=${l##*/}
+		[ "$(cat "/sys/block/$k/loop/autoclear" 2>/dev/null)" = 0 ] || return 1
+		[ ! -e "/sys/fs/ext4/$k" ] || return 1
+	done
+	for n in $(printf '%s\n' "$list" | awk '$1 == "dm" {print $2}'); do
+		_ms_unheld "$n" || return 1
+	done
+)
+
+# Remove the devices of nodes that are gone. Loop and dm devices made by the helper go away by themselves. An md array
+# does not, and it keeps its legs: its node is gone when none of its dm devices is held by anyone, so build arrays on
+# dm devices (ms_disk), not on bare loops. A loop attached by hand stays too (_ms_stray).
 ms_sweep() (
 	set +e
 	own=$(ms_id) || return 1
@@ -447,15 +464,21 @@ ms_sweep() (
 	for id in $(_ms_ids); do
 		[ "$id" != "$own" ] || continue
 		list=$(ms_list "$id")
-		printf '%s\n' "$list" | grep -q '^md ' || continue
-		# only dm devices show whether they are held: without one, assume the node is alive
-		dms=$(printf '%s\n' "$list" | awk '$1 == "dm" {print $2}')
-		[ -n "$dms" ] || continue
-		held=
-		for n in $dms; do
-			_ms_unheld "$n" || held=1
-		done
-		[ -z "$held" ] || continue
+		if printf '%s\n' "$list" | grep -q '^md '; then
+			# only dm devices show whether they are held: without one, assume the node is alive
+			dms=$(printf '%s\n' "$list" | awk '$1 == "dm" {print $2}')
+			[ -n "$dms" ] || continue
+			held=
+			for n in $dms; do
+				_ms_unheld "$n" || held=1
+			done
+			[ -z "$held" ] || continue
+		else
+			# look twice: a live ms_loop sets autoclear a moment after it attaches
+			_ms_stray "$id" || continue
+			sleep 2
+			_ms_stray "$id" || continue
+		fi
 		dead=$dead${dead:+,}$id
 		ms_teardown "$id" >&2 || left=$((left + $(ms_list "$id" | grep -c .)))
 	done
