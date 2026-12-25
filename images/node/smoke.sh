@@ -25,6 +25,20 @@ ms_list
 ms_list | grep -q '^md '
 ms_holders
 [ -b "$md" ]
+absent() { case $(ms_list) in *-gone*) return 1 ;; esac; }
+# ms_rm: a mounted disk goes, a missing one is a no-op, the same name starts blank again
+e=$(ms_disk gone 16)
+mkfs.ext4 -q "$e"
+mkdir -p /mnt/gone
+mount "$e" /mnt/gone
+[ "$(ms_rm gone)" = "rm gone left=0" ]
+[ -z "$(findmnt -rn /mnt/gone)" ]
+absent
+[ "$(ms_rm gone)" = "rm gone left=0" ]
+e=$(ms_disk gone 16)
+[ -z "$(blkid -p -s TYPE -o value "$e")" ]
+mira-storage disk rm gone
+absent
 trap - EXIT
 ms_teardown
 echo "smoke OK"

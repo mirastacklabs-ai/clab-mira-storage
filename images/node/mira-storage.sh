@@ -167,6 +167,48 @@ ms_disk() (
 	ms_linear "$1" "$l"
 )
 
+# ms_rm NAME: remove one of this node's disks or dm devices, mounted or not. Missing: nothing to do.
+ms_rm() (
+	set +e
+	_ms_checkname "$1" || return 1
+	n=$(_ms_full "$1") || return 1
+	img=$(ms_dir)/$1-l.img || return 1
+	left=0
+	if dmsetup info "$n" >/dev/null 2>&1; then
+		m=$(ms_majmin "/dev/mapper/$n") || return 1
+		for h in "/sys/dev/block/$m"/holders/*; do
+			[ ! -e "$h" ] || { ms_err "'$1' is in use by ${h##*/} (RAID array or stacked device)"; return 1; }
+		done
+		_ms_umount "$m"
+		_ms_unhold "/dev/mapper/$n"
+		i=0
+		while dmsetup info "$n" >/dev/null 2>&1 && [ "$i" -lt 25 ]; do
+			sleep 0.2
+			i=$((i + 1))
+		done
+		if dmsetup info "$n" >/dev/null 2>&1; then
+			dmsetup remove --noudevsync --force "$n" >&2
+			! dmsetup info "$n" >/dev/null 2>&1 || left=$((left + 1))
+		fi
+	fi
+	if [ "$left" = 0 ] && l=$(_ms_loopof "$img"); then
+		_ms_unhold "$l"
+		i=0
+		while _ms_loopof "$img" >/dev/null && [ "$i" -lt 25 ]; do
+			sleep 0.2
+			i=$((i + 1))
+		done
+		if l=$(_ms_loopof "$img"); then
+			ms_node "$l" >/dev/null && losetup -d "$l" >&2
+			! _ms_loopof "$img" >/dev/null || left=$((left + 1))
+		fi
+	fi
+	# a later disk of the same name starts blank
+	[ "$left" != 0 ] || rm -f "$img"
+	printf 'rm %s left=%s\n' "$1" "$left"
+	[ "$left" = 0 ]
+)
+
 ms_target() (
 	n=$(_ms_full "$1") || return 1
 	t=$(dmsetup table "$n") || return 1

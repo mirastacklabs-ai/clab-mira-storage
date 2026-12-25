@@ -1,0 +1,100 @@
+# SPDX-License-Identifier: Apache-2.0
+# P1 threshold probe: a lab's timing metric, measured on fresh runners, broken and fixed, on both arches.
+# Runs on a push to a temporary probe/** branch, or by hand. It sets no threshold: it prints the values.
+name: probe
+
+on:
+  push:
+    branches: ["probe/**"]
+  workflow_dispatch:
+    inputs:
+      labs:
+        description: lab aliases, space separated
+        default: m5 m8
+      runs:
+        description: broken and fixed runs per lab and arch
+        default: "5"
+      cmd:
+        description: metric command run on the node (empty = the built-in one of m5 or m8)
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: probe-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - id: matrix
+        env:
+          LABS: ${{ inputs.labs || 'm5 m8' }}
+          RUNS: ${{ inputs.runs || '5' }}
+        run: |
+          set -euo pipefail
+          matrix=$(jq -cn --arg labs "$LABS" --argjson runs "$RUNS" '{
+            os: ["ubuntu-24.04", "ubuntu-24.04-arm"],
+            lab: ($labs | split(" ") | map(select(. != ""))),
+            variant: ["broken", "fixed"],
+            run: [range(1; $runs + 1)]}')
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+
+  probe:
+    name: ${{ matrix.lab }} ${{ matrix.variant }} ${{ matrix.run }} (${{ matrix.os }})
+    needs: plan
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      LAB: ${{ matrix.lab }}
+      VARIANT: ${{ matrix.variant }}
+      RUN: ${{ matrix.run }}
+      CMD: ${{ inputs.cmd }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Load the kernel modules
+        run: sudo modprobe -a dm_delay dm_flakey raid1
+      - run: make image DOCKER=docker LAB_DOCKER=docker
+      - run: make dev-mira
+      - name: Start the lab
+        run: |
+          set -euo pipefail
+          export MIRA_LAB_HOME="$RUNNER_TEMP/mira-home"
+          .dev/mira course add ./
+          .dev/mira lab start "storage/$LAB"
+          if [ "$VARIANT" = fixed ]; then .dev/mira lab solution --apply --yes; fi
+      - name: Sample the metric
+        shell: bash # pipefail
+        run: |
+          if [ -z "$CMD" ]; then
+            case "$LAB" in
+              m5) CMD='sh /opt/lab/check-await.sh /srv/db' ;;
+              m8) CMD='cat /run/m8/slo' ;;
+              *) echo "no built-in metric for $LAB: give cmd"; exit 1 ;;
+            esac
+          fi
+          node=$(docker ps --filter name=clab-mira-storage- --format '{{.Names}}' | head -n1)
+          test -n "$node"
+          # once every 10 s for 2 minutes
+          for i in $(seq 1 12); do
+            value=$(docker exec "$node" sh -c "$CMD" 2>&1 | tr '\n' ' ')
+            echo "value os=${{ matrix.os }} lab=$LAB variant=$VARIANT run=$RUN sample=$i $value" | tee -a values.txt
+            sleep 10
+          done
+          cat values.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: values-${{ matrix.lab }}-${{ matrix.variant }}-${{ matrix.run }}-${{ matrix.os }}
+          path: values.txt
+          if-no-files-found: warn
