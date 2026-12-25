@@ -24,7 +24,10 @@ check() {
 	[ "$(get mount)" = /srv/db ] || { echo "mount= is not where that device is mounted" >&2; return 1; }
 	[ "$(stat -c '%Hd:%Ld' /srv/db)" = "$want" ] ||
 		{ echo "that device is not mounted there now" >&2; return 1; }
-	get await_ms | awk -v d="$(cat "$t/delay_ms")" '!/^[0-9]+(\.[0-9]+)?$/ {exit 1} {exit !($1 >= d / 2 && $1 <= d * 3)}' ||
+	# the live table's value while it has one, else the one kept at start
+	d=$(dmsetup table "$(ms_id)-db" | awk '$3 == "delay" {print $9}')
+	[ "${d:-0}" -gt 0 ] || d=$(($(cat "$t/p1") / 1000))
+	get await_ms | awk -v d="$d" '!/^[0-9]+(\.[0-9]+)?$/ {exit 1} {exit !($1 >= d * 0.85 && $1 <= d * 1.25)}' ||
 		{ echo "await_ms= is not the wait of the slow device, in milliseconds" >&2; return 1; }
 }
 

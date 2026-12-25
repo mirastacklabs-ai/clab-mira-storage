@@ -28,7 +28,7 @@ checks:
       number: {regex: '^broken_ok=([0-9]+)', op: "==", value: 1}
     hints:
       - "A symlink stores a path; `ls -l` shows it. Which of them point at nothing?"
-      - "`find` can select the symlinks whose target is missing; save what it reports, as absolute paths."
+      - "`find` has tests for file types, and one of them tells a link that resolves from one that does not."
   - id: t2-links
     task: t2
     desc: every link is still a link and leads where it should

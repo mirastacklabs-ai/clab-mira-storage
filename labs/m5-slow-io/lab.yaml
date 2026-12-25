@@ -38,7 +38,7 @@ checks:
     hints:
       - "Something between the filesystem and the disk adds the wait. `dmsetup table <name>` shows each layer's target."
       - |-
-        Replace the table of that device with one that maps the same sectors of the same loop device straight through, without added delay (suspend, reload, resume).
+        A device-mapper table can be swapped while the filesystem stays mounted (suspend, reload, resume). Work out which table that device should have instead.
   - id: t2-same
     task: t2
     desc: same data on the same disk, and the database still works
@@ -48,13 +48,13 @@ checks:
       number: {regex: '^same_ok=([0-9]+)', op: "==", value: 1}
     hints:
       - "The data must stay on the same device, and the database must work normally again, reads included."
-      - "`dmsetup table` must map the same loop device (its major:minor) straight through, and `/run/m5/db.stat` must keep counting."
+      - "Compare the major:minor under the volume (`dmsetup deps`) before and after your change, and watch that `/run/m5/db.stat` keeps counting."
 solution:
   - task: t1
     node: node
     timeout: 30s
     cmd: |-
-      . /usr/local/lib/mira-storage.sh; d=/dev/mapper/$(ms_id)-db; printf 'device=%s\nkname=%s\nmount=/srv/db\nawait_ms=%s\n' "$d" "$(ms_sysname "$d")" "$(cat /run/mira-storage/m5/delay_ms)" > /root/results/m5-slow.txt; out=$(sh /opt/lab/check-device.sh 2>&1); echo "$out" | grep -q 'device_ok=1' || { echo "diag: $out"; cat /root/results/m5-slow.txt; iostat -dx 1 1; exit 1; }
+      . /usr/local/lib/mira-storage.sh; d=/dev/mapper/$(ms_id)-db; v=$(dmsetup table "${d##*/}" | awk '$3 == "delay" && $9 > 0 {print $9}'); [ -n "$v" ] || v=$(($(cat /run/mira-storage/m5/p1) / 1000)); printf 'device=%s\nkname=%s\nmount=/srv/db\nawait_ms=%s\n' "$d" "$(ms_sysname "$d")" "$v" > /root/results/m5-slow.txt; out=$(sh /opt/lab/check-device.sh 2>&1); echo "$out" | grep -q 'device_ok=1' || { echo "diag: $out"; cat /root/results/m5-slow.txt; iostat -dx 1 1; exit 1; }
   - task: t2
     node: node
     timeout: 90s
