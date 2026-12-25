@@ -11,29 +11,114 @@ name=chk-ledger
 # field $1 of a crash_count line $2
 field() { printf '%s\n' "$2" | sed -n "s/.* $1=\([0-9]*\).*/\1/p"; }
 
-# Second cut: the program's ack pipe is nearly full, so it stops part of the way through its run.
+# The entries the traced program acknowledged before a sync had put them on the disk. NA without any ack.
+early_acks() {
+	LC_ALL=C awk -v ledger="$tmp/mnt/ledger.dat" -v mnt="$tmp/mnt" -v pipe="$tmp/pipe" '
+		function path(s) { return match(s, /^[a-z0-9_]+\([0-9]+<[^>]*>/) ? substr(s, index(s, "<") + 1, RLENGTH - index(s, "<") - 1) : "" }
+		function fdnum(s) { return substr(s, index(s, "(") + 1) + 0 }
+		function seqs(s, out,    n) {
+			n = 0
+			while (match(s, /seq=[0-9]+/)) { out[++n] = substr(s, RSTART + 4, RLENGTH - 4); s = substr(s, RSTART + RLENGTH) }
+			return n
+		}
+		function enter(pid, name, s,    p, n, i, a, k) {
+			p = path(s)
+			if (name ~ /write/ && p == pipe) {
+				n = seqs(s, a)
+				for (i = 1; i <= n; i++) { acked = 1; if (!(a[i] in durable) && !(a[i] in early)) { early[a[i]] = 1; bad++ } }
+			}
+			if (((name == "fsync" || name == "fdatasync") && p == ledger) || (name == "syncfs" && index(p, mnt) == 1)) {
+				snap[pid] = ""
+				for (k in pending) snap[pid] = snap[pid] " " k
+			}
+		}
+		function done(pid, s, ret,    name, p, n, i, a, r) {
+			name = substr(s, 1, index(s, "(") - 1)
+			if (!match(ret, /\) += [0-9]+/)) return
+			r = substr(ret, RSTART, RLENGTH); sub(/.*= /, "", r); r += 0
+			p = path(s)
+			if (name == "fsync" || name == "fdatasync" || name == "syncfs") {
+				n = split(snap[pid], a, " ")
+				for (i = 1; i <= n; i++) { durable[a[i]] = 1; delete pending[a[i]] }
+				delete snap[pid]
+			} else if (name == "openat" || name == "open") {
+				if (index(ret, "<" ledger ">")) always[r] = (s ~ /O_D?SYNC/)
+			} else if ((name ~ /^dup/ || (name == "fcntl" && s ~ /F_DUPFD/)) && p == ledger) {
+				always[r] = always[fdnum(s)]
+			} else if (name ~ /write/ && p == ledger) {
+				n = seqs(s, a)
+				for (i = 1; i <= n; i++)
+					if (always[fdnum(s)] || s ~ /RWF_D?SYNC/) durable[a[i]] = 1; else pending[a[i]] = 1
+			}
+		}
+		{ pid = $1; line = $0; sub(/^[0-9]+ +/, "", line) }
+		line ~ /^<\.\.\. .* resumed/ { if (pid in held) done(pid, held[pid], line); delete held[pid]; next }
+		index(line, "(") {
+			enter(pid, substr(line, 1, index(line, "(") - 1), line)
+			if (line ~ /<unfinished \.\.\.>$/) held[pid] = line; else done(pid, line, line)
+		}
+		END { if (acked) print bad + 0; else print "NA" }' "$tmp/tr"
+}
+
+# processes of the pid namespace $pidns
+members() {
+	for p in /proc/[0-9]*; do
+		[ "$(readlink "$p/ns/pid" 2>/dev/null)" != "$pidns" ] || echo "${p#/proc/}"
+	done
+}
+
+# the program itself is asleep, writing to the full ack pipe
+blocked() {
+	for p in $(members); do
+		[ "$(readlink "/proc/$p/exe" 2>/dev/null)" = "$bin" ] || continue
+		[ "$(awk '$1 == "State:" {print $2}' "/proc/$p/status" 2>/dev/null)" = S ] || continue
+		! grep -q pipe_write /proc/"$p"/task/*/wchan 2>/dev/null || return 0
+	done
+	return 1
+}
+
+# end everything the second run started
+stop_run() {
+	[ -n "$pid" ] || return 0
+	for p in "$pid" ${pidns:+$(members)}; do kill -9 "$p" 2>/dev/null; done
+	wait "$pid" 2>/dev/null
+	pid=
+	i=0
+	while [ -n "$pidns" ] && [ -n "$(members)" ]; do
+		i=$((i + 1))
+		[ "$i" -lt 30 ] || { echo "the program did not go away" >&2; return 1; }
+		sleep 0.1
+	done
+}
+
+# Second cut: the program's ack pipe is nearly full, so it stops part of the way through its run. Its system calls
+# are traced to see the order of syncs and acks; sync(2) is not let through, it would flush the whole machine.
 cut_running() {
 	mkfifo "$tmp/pipe" || return 1
 	exec 3<>"$tmp/pipe"
 	exec 4<"$tmp/pipe"
-	head -c $((65536 - 1600)) /dev/zero >&3
+	head -c $((16 * $(getconf PAGESIZE) - 1600)) /dev/zero >&3
 	sync -f "$tmp/mnt" || return 1
-	"$bin" --dir "$tmp/mnt" --acks "$tmp/pipe" --count 200 --run 2 </dev/null >/dev/null 2>&1 3>&- 4<&- 9>&- &
+	unshare -p -f --kill-child strace -f -qq -y -s 65536 -o "$tmp/tr" \
+		-e trace=?open,openat,write,writev,pwrite64,pwritev,?pwritev2,fsync,fdatasync,sync,syncfs,dup,?dup2,dup3,fcntl \
+		-e inject=sync:retval=0 \
+		"$bin" --dir "$tmp/mnt" --acks "$tmp/pipe" --count 200 --run 2 </dev/null >/dev/null 2>&1 3>&- 4<&- 8>&- 9>&- &
 	pid=$!
 	i=0
 	while :; do
-		state=$(awk '$1 == "State:" {print $2}' "/proc/$pid/status" 2>/dev/null)
-		case $state in '' | Z) break ;; esac
-		grep -q pipe "/proc/$pid/wchan" 2>/dev/null && break
+		pidns=$(readlink "/proc/$pid/ns/pid_for_children" 2>/dev/null)
+		[ "$pidns" != "$(readlink /proc/self/ns/pid)" ] || pidns=
+		[ -z "$pidns" ] || ! blocked || break
 		i=$((i + 1))
-		[ "$i" -lt 150 ] || { echo "the program did not get to its acks" >&2; return 1; }
+		if [ "$i" -ge 50 ] || ! grep -q '^State:.[^Z]' "/proc/$pid/status" 2>/dev/null; then
+			echo "the program did not stop at its acks part of the way through" >&2
+			return 1
+		fi
 		sleep 0.1
 	done
-	kill -9 "$pid" 2>/dev/null
-	wait "$pid" 2>/dev/null
-	pid=
+	stop_run || return 1
 	exec 3>&-
-	cat <&4 >"$tmp/acks.2"
+	cat <&4 | tr -d '\000' >"$tmp/acks.2"
 	exec 4<&-
 	crash_cut "$name" "$tmp/mnt" || return 1
 	line=$(crash_count "$tmp/mnt/ledger.dat" 2 "$tmp/acks.2" 200)
@@ -47,8 +132,12 @@ check() {
 	after=$(field lost "$line")
 	cut_running || return 1
 	echo "during a run: $line" >&2
-	[ "$(field acked "$line")" -ge 1 ] || return 1
+	[ "$(field acked "$line")" -lt 200 ] || return 1
+	early=$(early_acks)
+	echo "acknowledged before a sync: $early" >&2
+	[ "$early" != NA ] || return 1
 	lost=$(field lost "$line")
+	[ "$early" -le "$lost" ] || lost=$early
 	[ "$after" = 0 ] || lost=$after
 }
 
@@ -56,7 +145,8 @@ check() {
 if [ "${1:-}" = inner ]; then
 	tmp=$2
 	pid=
-	trap '[ -z "$pid" ] || kill -9 "$pid" 2>/dev/null' EXIT
+	pidns=
+	trap stop_run EXIT
 	trap 'exit 1' INT TERM HUP
 	umount -l /srv/ledger 2>/dev/null
 	lost=NA
@@ -82,17 +172,19 @@ prepare() {
 	rm -rf /run/m6/chk.??????
 	tmp=$(mktemp -d /run/m6/chk.XXXXXX) || return 1
 	mkdir "$tmp/mnt" || return 1
-	dev=$(ms_disk "$name" 64 9>&-) || return 1
+	dev=$(ms_disk "$name" 64 8>&- 9>&-) || return 1
 	mkfs.ext4 -q -F "$dev"
 }
 
 mkdir -p /run/m6
 exec 9>/run/m6/chk.lock
-flock -w 20 9 || { echo "another check is running" >&2; printf 'lost=NA'; exit 0; }
+flock -w 5 9 || { echo "another check is running" >&2; printf 'lost=NA'; exit 0; }
 trap cleanup EXIT
 trap 'exit 1' INT TERM HUP
-if prepare; then
-	unshare -m sh "$0" inner "$tmp"
+# m6-crash and this check take turns
+exec 8>/run/m6/lock
+if flock -w 5 8 && prepare; then
+	unshare -m sh "$0" inner "$tmp" 8>&-
 else
 	printf 'lost=NA'
 fi

@@ -7,6 +7,9 @@
 . /opt/lab/crash-lib.sh
 
 check() {
+	# reading a suspended disk would hang this check
+	[ "$(dmsetup info -c --noheadings -o suspended "$(ms_id)-ledger" 2>/dev/null)" = Active ] ||
+		{ echo "the ledger disk is suspended or gone" >&2; return 1; }
 	line=$(tail -n1 /run/m6/crash.log 2>/dev/null)
 	[ -n "$line" ] || { echo "m6-crash has not been run" >&2; return 1; }
 	sum=$(sha256sum /usr/local/bin/m6-ledger | cut -d' ' -f1) || return 1

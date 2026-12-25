@@ -1,4 +1,4 @@
-# M6: fsync and durability
+# M6: Saved entries that vanish
 
 Level: L3. After a power cut the ledger had fewer entries than the clients were told were saved.
 

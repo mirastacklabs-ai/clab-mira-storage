@@ -17,7 +17,9 @@
 ### t1-loss
 
 The saved `acked`/`lost` must be those of an `m6-crash` run of the first build that lost entries, the live ledger
-must still miss exactly those entries, and the disk must have been mounted again since setup. Ask: "The program printed no error. Where was the data when it said saved?"
+must still miss exactly those entries, and the disk must have been mounted again since setup.
+Accepted limit: the learner is root, so a forged log line, ack file and results file pass it once the disk has been
+mounted a second time; `lost=200` is what every run of the first build prints. The check is not proof against that. Ask: "The program printed no error. Where was the data when it said saved?"
 
 Measured (arm64): `loss_ok=0` before, `loss_ok=1` after. Ten `m6-crash` runs of the first build: each
 `acked=200 survived=0 lost=200`.
@@ -27,17 +29,23 @@ Measured (arm64): `loss_ok=0` before, `loss_ok=1` after. Ten `m6-crash` runs of 
 Two power cuts on a throwaway disk: one right after the program ends, one while it is still running (its ack pipe is
 nearly full, so it stops 94 entries in). Both always run; `lost` is the first cut's count if that is not 0, else the
 second's. Only the second cut fails a program that syncs once, after its last ack. `lost=NA` means the program did not acknowledge
-all 200 entries, or acknowledged none in the second cut. Ask: "What if the power had failed halfway through the run?"
+all 200 entries, or did not stop part of the way through the second run.
+The second run is also traced: an ack written before a sync had put its record on the disk counts as lost, so syncing
+after the ack fails too. Ask: "What if the power had failed halfway through the run?"
 
 Measured on arm64 (colima, kernel 6.8), 10 runs each, all identical; acknowledged/lost per cut:
 
-| Program | Runs | Cut after the run | Cut during the run | Printed | Check time |
+| Program | Runs | Cut after the run | Cut during the run | Acks before a sync | Printed |
 |---|---|---|---|---|---|
-| first build (no sync) | 10 | 200 / 200 | 94 / 94 | `lost=200` | 0.10 to 0.13 s |
-| `fdatasync` before each ack | 10 | 200 / 0 | 94 / 0 | `lost=0` | 0.39 to 0.45 s |
-| one `fsync` after the last ack | 10 | 200 / 0 | 94 / 94 | `lost=94` | not timed |
+| first build (no sync) | 10 | 200 / 200 | 94 / 94 | 95 | `lost=200` |
+| `fdatasync` before each ack | 10 | 200 / 0 | 94 / 0 | 0 | `lost=0` |
+| one `fsync` after the last ack | 10 | 200 / 0 | 94 / 94 | 95 | `lost=95` |
+| ack, then `fdatasync` | 10 | 200 / 0 | 94 / 0 | 95 | `lost=95` |
 
-`O_DSYNC`, `O_SYNC` and a sync per batch of 20 before its acks also give `lost=0`.
+The last row passes both cuts and fails only on the order of the calls. The 95th ack is the one blocked in its write,
+so it is in the trace but was never delivered. A group commit with a writer thread (10 runs), a sync per batch of 20,
+`O_DSYNC`, `O_SYNC` and `syncfs` give `lost=0`; `sync()` per record gives `lost=95`. The check takes 0.2 to 0.7 s, and
+about 9 s when the program hangs.
 
 ### t2-proof
 
@@ -49,6 +57,8 @@ Measured: `proof_ok=0` before, `proof_ok=1` after. Ten `m6-crash` runs of the fi
 
 ## Sim pitfalls
 
+- `sync(2)` (and the `sync` command) flushes the whole VM, every lab on it. A program that calls it does not pass
+  `t2-durable`, which does not let the call through.
 - A global `sync`, from anywhere on the VM, would flush the data before the cut. The lab never runs one, and the learner
   should not "test" the fix with it.
 - A shell or program inside `/srv/ledger`, or a second mount of the disk, makes `m6-crash` stop with "is in use":

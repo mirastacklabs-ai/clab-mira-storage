@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: m6-fsync-durability
 module: M6
-title: fsync and durability
+title: Saved entries that vanish
 summary: After a power cut the ledger had fewer entries than the clients were told were saved.
 topology: m6-fsync-durability.clab.yml
 telemetry: false
@@ -10,7 +10,7 @@ ready:
   probes:
     - node: node
       cmd: |-
-        test -f /run/mira/ready && test -x /usr/local/bin/m6-ledger && findmnt -n /srv/ledger >/dev/null && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 2 ]
+        test -f /run/mira/ready && cmp -s /usr/local/bin/m6-ledger /usr/local/share/m6/m6-ledger.orig && findmnt -n /srv/ledger >/dev/null && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 2 ]
 tasks:
   - id: t1
     title: Show that saved entries get lost
@@ -60,4 +60,4 @@ solution:
     node: node
     timeout: 120s
     cmd: |-
-      s=/root/m6-fsync-durability-src; f=$s/m6-ledger.c; grep -q 'fdatasync(fd)' "$f" || sed -i 's/^\([[:space:]]*\)ack(acks, run, seq);$/\1if (fdatasync(fd) != 0) { perror("fdatasync"); return 1; }\n&/' "$f"; d=; c=; out=$(make -f /usr/local/share/mira-storage/app.mk -C "$s" install 2>&1 && m6-crash 2>&1) && d=$(sh /opt/lab/check-durable.sh 2>/run/m6/solve.err) && [ "$d" = lost=0 ] && c=$(sh /opt/lab/check-proof.sh 2>&1) && [ "$c" = proof_ok=1 ] || { echo "diag: $out $d $c"; cat /run/m6/solve.err; grep -n 'ack(\|sync' "$f"; . /usr/local/lib/mira-storage.sh; ms_list; exit 1; }
+      s=/root/m6-fsync-durability-src; f=$s/m6-ledger.c; cp /opt/lab/src/m6-ledger.c "$f"; sed -i 's/^\([[:space:]]*\)ack(acks, run, seq);$/\1if (fdatasync(fd) != 0) { perror("fdatasync"); return 1; }\n&/' "$f"; d=; c=; out=$(make -f /usr/local/share/mira-storage/app.mk -C "$s" install 2>&1 && m6-crash 2>&1) && d=$(sh /opt/lab/check-durable.sh 2>/run/m6/solve.err) && [ "$d" = lost=0 ] && c=$(sh /opt/lab/check-proof.sh 2>&1) && [ "$c" = proof_ok=1 ] || { echo "diag: $out $d $c"; cat /run/m6/solve.err; grep -n 'ack(\|sync' "$f"; . /usr/local/lib/mira-storage.sh; ms_list; exit 1; }

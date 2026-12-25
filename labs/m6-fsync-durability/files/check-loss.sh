@@ -15,6 +15,9 @@ get() {
 }
 
 check() {
+	# reading a suspended disk would hang this check
+	[ "$(dmsetup info -c --noheadings -o suspended "$(ms_id)-ledger" 2>/dev/null)" = Active ] ||
+		{ echo "the ledger disk is suspended or gone" >&2; return 1; }
 	[ -r "$f" ] || { echo "no $f yet" >&2; return 1; }
 	[ -r "$log" ] || { echo "m6-crash has not been run" >&2; return 1; }
 	a=$(get acked)

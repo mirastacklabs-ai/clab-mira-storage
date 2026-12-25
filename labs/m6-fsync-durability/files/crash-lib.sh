@@ -113,7 +113,7 @@ crash_run() (
 	[ -e "$2/ledger.dat" ] || touch "$2/ledger.dat" || return 1
 	sync -f "$2" || return 1
 	: >"$6"
-	timeout 20 "$3" --dir "$2" --acks "$6" --count "$4" --run "$5" >&2 ||
+	timeout --foreground -k 1 8 unshare -p -f --kill-child "$3" --dir "$2" --acks "$6" --count "$4" --run "$5" >&2 ||
 		echo "crash: $3 ended with an error" >&2
 	crash_cut "$1" "$2" || return 1
 	crash_count "$2/ledger.dat" "$5" "$6" "$4"
