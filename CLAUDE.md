@@ -39,18 +39,20 @@ Lab briefs: `docs/plans/labs/mN.md`. G0 finding: `docs/findings/g0-kernel-module
 - `make lint` runs all checks; `make dev-mira` downloads core v0.3.0 into `.dev/mira` (checksum verified).
 - After every lab edit: `.dev/mira course add ./`, or verify tests the old installed copy.
 - `MIRA_LAB_HOME` must be under `$HOME` (Colima mounts only `$HOME`): `export MIRA_LAB_HOME="$PWD/.dev/home"`.
-- Verify: `.dev/mira lab verify storage/<alias> --context colima-mira --verbose`; `--all --course storage` for the gate.
+- Verify: `.dev/mira lab verify storage/<alias> --context colima-mira-storage --verbose`; `--all --course storage` for the gate.
 - `lab verify` names its containers `mira-verify-*` (`lab start` uses `clab-mira-storage-<lab>-node`) and hides
   solution stdout when the lab passes. CI steps run under `bash -e`: background samplers need `set +e`.
 - On the Mac, zsh doesn't word-split `$VAR` and `$P:r` is a modifier: use `while read` loops and `${P}:`.
 
-## Shared VM (colima-mira)
+## Lab VM (colima-mira-storage)
 
-- Never modify, start or stop a Colima profile, and start no VM. Two other course sessions share colima-mira.
-- At most 2 of this course's labs run there at once: take a slot with `mkdir .dev/vm-slot-1` (or `-2`) in the main
-  checkout before `lab start`/`verify`, and `rmdir` it after `lab stop` and a clean leak check.
-- dm_delay, dm_flakey and raid1 were loaded once by hand (owner's ruling, 2026-12-26); they are gone after a VM
-  restart. Reload: see the G0 finding.
+- Storage has its own VM (owner's ruling, 2026-12-26): Colima profile `mira-storage` (arm64, 4 CPU, 6 GiB), docker
+  context `colima-mira-storage`, `dm_delay dm_flakey raid1` in `/etc/modules-load.d/mira-storage.conf`. Never use
+  `colima-mira` (other courses share it) and never run `docker context use`: `colima start` switches the default
+  context, so switch it back to `colima` at once.
+- Only the controller starts or stops `mira-storage`; agents never touch a Colima profile. Stop it when no work runs.
+- At most 2 labs run there at once: take a slot with `mkdir .dev/vm-slot-1` (or `-2`) in the main checkout before
+  `lab start`/`verify`, and remove it after `lab stop` and a clean leak check.
 
 ## Workflow
 
