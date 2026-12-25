@@ -61,7 +61,13 @@ Change `/usr/local/bin/m4-rotate` so that a rotation never leaves a deleted file
 lines in `app.log.1` or `app.log.1.gz`, start an `app.log` that the service writes to, and work on the directory
 given as its argument. The script is POSIX `sh` (it runs as `sh m4-rotate DIR`), so no bash-only syntax.
 
-Then rotate the real log with your script: `sh /usr/local/bin/m4-rotate /var/log/app`.
+Then rotate the real log with your script. An earlier rotation left `app.log.1.gz`, and the script refuses to
+overwrite it, so move it away first:
+
+```sh
+mv /var/log/app/app.log.1.gz /root/
+sh /usr/local/bin/m4-rotate /var/log/app
+```
 
 Check your work with `mira lab check`; `mira lab hint --check <check-id>` helps with one check.
 

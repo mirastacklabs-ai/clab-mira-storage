@@ -39,6 +39,7 @@ Runs `m4-rotate` once on a throwaway directory with its own freshly built servic
 namespaces. The instance must survive, hold no
 deleted file and write to a new, small `app.log`, and `app.log.1*` must contain the old lines. The real log is not
 touched. Measured: `rotate_ok=0` before, `rotate_ok=1` after (both rotation styles).
+Run time on arm64, 5 runs each, including the build: 1.15 to 1.17 s broken, 2.16 to 2.18 s fixed (limit 20 s).
 Ask: "What does the service write into after the `mv`?"
 
 ## Sim pitfalls
@@ -49,6 +50,8 @@ Ask: "What does the service write into after the `mv`?"
   rotates it by itself here).
 - On a completely full volume the shipped `m4-rotate` stops with a `gzip: ... No space left on device` error and leaves
   `app.log.1` in place, held by the service but not deleted.
+- `m4-rotate` exits 1 if `app.log.1` or `app.log.1.gz` is already there (one is left from lab start): move it away
+  before rotating the real log.
 - The deleted file shows as `app.log.1 (deleted)`: its name was changed before it was removed.
 - `kill -9` on the service frees the space, but `t2-svc` then fails until `mira lab reset`.
 - Truncating through `/proc/<pid>/fd/<n>` frees the space, but the service still holds a deleted file.

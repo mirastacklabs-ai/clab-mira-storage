@@ -49,6 +49,7 @@ gzip -f "$1/app.log.1"
 Then rotate the real log with the fixed script:
 
 ```sh
+mv /var/log/app/app.log.1.gz /root/    # the script does not overwrite an earlier rotation
 sh /usr/local/bin/m4-rotate /var/log/app
 ls -l /var/log/app /proc/$(cat /var/log/app/m4-svc.pid)/fd
 ```

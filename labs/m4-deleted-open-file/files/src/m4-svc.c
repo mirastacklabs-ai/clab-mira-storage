@@ -44,6 +44,7 @@ static void complain(const char *what)
 		last = err;
 		at = now;
 	}
+	errno = err;
 }
 
 static int open_log(const char *path)
@@ -132,7 +133,7 @@ int main(int argc, char **argv)
 	char head[64];
 	char tmp[4096];
 	char *line;
-	int c, fd, published;
+	int c, fd, written, published;
 
 	while ((c = getopt_long(argc, argv, "", opts, NULL)) != -1) {
 		switch (c) {
@@ -171,13 +172,17 @@ int main(int argc, char **argv)
 	// a full volume is not fatal: the loop tries again
 	if (fd < 0 && errno != ENOSPC)
 		return 1;
-	// written while there is room, renamed once the prefill is over: a rename needs no data block
+	// an earlier run's files go first: the pidfile means this instance finished its prefill
 	snprintf(tmp, sizeof(tmp), "%s.tmp", pidfile);
-	if (write_pid(tmp) != 0)
+	unlink(pidfile);
+	unlink(tmp);
+	// written while there is room, renamed once the prefill is over: a rename needs no data block
+	written = write_pid(tmp) == 0;
+	if (!written)
 		complain(tmp);
 	if (fd >= 0)
 		prefill(fd, fill);
-	published = rename(tmp, pidfile) == 0;
+	published = written && rename(tmp, pidfile) == 0;
 
 	while (!quit) {
 		size_t len;
