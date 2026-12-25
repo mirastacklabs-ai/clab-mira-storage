@@ -13,15 +13,10 @@ check() {
 		{ echo "/srv/db is not on the original device" >&2; return 1; }
 	name=$(cat "/sys/dev/block/$dm/dm/name") || return 1
 	[ "$(cat "/sys/dev/block/$dm/dm/suspended")" = 0 ] || { echo "the device is suspended" >&2; return 1; }
+	# exactly one line: the whole of the original loop device, straight through
 	table=$(dmsetup table "$name") || return 1
-	# one line over the whole device, linear or delay, every leg the original loop device from sector 0
-	printf '%s\n' "$table" | awk -v l="$loop" -v s="$(cat "/sys/dev/block/$dm/size")" '
-		NR == 1 && $1 == 0 && $2 == s && ($3 == "linear" || $3 == "delay") {
-			step = $3 == "linear" ? 2 : 3
-			ok = (NF - 3) % step == 0 && NF > 3
-			for (i = 4; i <= NF; i += step) if ($i != l || $(i + 1) != 0) ok = 0
-		}
-		END {exit !(ok && NR == 1)}' || { echo "the table does not map the original disk: $table" >&2; return 1; }
+	[ "$table" = "0 $(cat "/sys/dev/block/$loop/size") linear $loop 0" ] ||
+		{ echo "the table is not a plain mapping of the original disk: $table" >&2; return 1; }
 	[ "$(dmsetup deps -o devno "$name" | sed -n 's/^[^:]*:[[:space:]]*//p' | tr -d ' ')" = "(${loop%:*},${loop#*:})" ] ||
 		{ echo "the device depends on something else" >&2; return 1; }
 	sum=$(dd if="$f" bs=1M count=16 iflag=direct status=none | sha256sum)

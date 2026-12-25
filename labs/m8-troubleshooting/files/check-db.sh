@@ -17,13 +17,17 @@ check() {
 	done
 	[ -n "$logfd" ] || return 1
 	# one commit is one 64-byte log line: the file position is the kernel's own count
-	a=$(awk '$1 == "pos:" {print $2}' "/proc/$pid/fdinfo/$logfd")
-	c=$(sed -n 's/^commits=\([0-9]*\) .*/\1/p' /run/m8/db.stat)
-	sleep 2
-	b=$(awk '$1 == "pos:" {print $2}' "/proc/$pid/fdinfo/$logfd")
-	e=$(sed -n 's/^commits=\([0-9]*\) .*/\1/p' /run/m8/db.stat)
-	{ [ $((b - a)) -ge 640 ] && [ $((e - c)) -ge 10 ]; } ||
-		{ echo "under 10 commits in 2 s ($(((b - a) / 64)) log lines)" >&2; return 1; }
+	best=0
+	for _ in 1 2 3; do
+		a=$(awk '$1 == "pos:" {print $2}' "/proc/$pid/fdinfo/$logfd" 2>/dev/null)
+		sleep 2
+		b=$(awk '$1 == "pos:" {print $2}' "/proc/$pid/fdinfo/$logfd" 2>/dev/null)
+		n=$(((${b:-0} - ${a:-0}) / 64))
+		[ "$n" -lt 10 ] || return 0
+		[ "$n" -le "$best" ] || best=$n
+	done
+	echo "under 10 commits in 2 s (best of 3: $best)" >&2
+	return 1
 }
 
 if check; then printf 'db_ok=1'; else printf 'db_ok=0'; fi

@@ -23,18 +23,18 @@ device-mapper disk of this node with its own ext4 filesystem:
 
 `m8-db` does 10 transactions a second. Each one appends to the journal and syncs it, writes the row and syncs it, and
 adds a log line. If a step fails, it waits and retries the same transaction: that is a stall. It keeps its own newest
-journal segments and reuses the older ones it wrote itself. Segments from before it started are never touched by it,
-and the archiver that should remove them is not running. `/run/m8/db.stat` counts `commits`, `enospc` (writes that
+journal segments and reuses the older ones it wrote itself. Segments from before it started are never touched by
+it. `/run/m8/db.stat` counts `commits`, `enospc` (writes that
 failed for lack of space) and `beat`.
 
 ### The SLO
 
 A monitor takes **one sample a second** from kernel counters. A sample is good when, in that second:
 
-- at least 5 transactions committed (`commits`);
+- at least 5 transactions committed (`commits`: the database's position in `db.log` moved by 5 lines or more);
 - no write failed for lack of space (`enospc`);
 - the writes and flushes of the database device took at most 30 ms on average, from
-  `/sys/block/<dm-N>/stat` (`wait`; only judged when there were at least 3 of them).
+  `/sys/block/<dm-N>/stat` (`wait`; judged whenever there was at least one).
 
 The SLO: **at least 90% of the last 120 samples are good.** `cat /run/m8/slo` shows the window, `/run/m8/slo.why`
 what each bad sample failed, `/run/m8/slo.ring` the samples (1 good, 0 bad).

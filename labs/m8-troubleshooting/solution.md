@@ -20,9 +20,9 @@ iostat -x 1 3                            # w_await about 100 ms on one dm device
 d=/dev/mapper/$(mira-storage id)-db
 dmsetup table "$d"                       # delay
 loop=$(dmsetup table "$d" | awk '{print $4}')
-dmsetup suspend --nolockfs "$d"
+dmsetup suspend --noudevsync --nolockfs "$d"
 dmsetup reload "$d" --table "0 $(blockdev --getsz "$d") linear $loop 0"
-dmsetup resume "$d"
+dmsetup resume --noudevsync "$d"
 sh /opt/lab/check-await.sh /srv/db
 ```
 

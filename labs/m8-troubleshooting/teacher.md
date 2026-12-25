@@ -17,14 +17,15 @@
 
 ## Checks
 
-Measured on the arm64 lab VM (kernel 6.8, 4 CPUs, another storage lab running).
+Measured on the arm64 lab VM (kernel 6.8, 4 CPUs) and, where it says so, on CI runners of both arches.
 
 ### t1-logs
 
 `/var/log/db` is on the lab's log volume, `df` and `du` differ by at most 16 MiB, at most 60% used, and the shipper
 from lab start holds no deleted file and writes `app.log` there. Measured: `logs_ok=0` broken (`app.log.1 (deleted)`,
-volume 100%), 1 after the signal (about 2% used). The shipper writes 16 KiB/s, so the volume passes 60% about 70
-minutes after the fix and is full after about 2 hours; no rotation runs in this lab.
+volume 100%), 1 after the signal (about 2% used). Refill time: the shipper writes about 3 KiB/s (measured 174 KiB a
+minute) and no rotation runs in this lab, so the volume passes 60% about 6.5 hours after the fix and is full after
+about 11 hours. After a longer break the learner has to empty `app.log` again.
 Ask: "What uses blocks that no file name shows?"
 
 ### t2-await
@@ -32,18 +33,21 @@ Ask: "What uses blocks that no file name shows?"
 Average write wait on `/srv/db`: 10 synced 4 KiB direct writes per interval, best of 3 intervals. Threshold: under
 30 ms.
 
-| State | `w_await_ms` (best of 3) | SLO per-second samples: min, p50, max |
+| State | `w_await_ms` (best of 3) | Database device, per second |
 |---|---|---|
-| broken (100 ms delay) | 104.0 to 106.7 (20 runs) | 102.8, 106 to 107, 111.2 ms |
-| fixed (`linear`) | 0.00 to 0.15 (20 runs) | 0.1, 0.3, 0.54 ms |
+| broken (100 ms delay), arm64 VM | 104.0 to 107.5 | 102.8 to 111.2 ms per I/O |
+| broken, CI both arches | 102.87 to 106.69 | no I/O: the database is stalled |
+| fixed, arm64 | 0.00 to 0.15 | at most 0.62 ms per I/O |
+| fixed, amd64 CI | 0.00 to 0.15 | at most 10.05 ms per I/O |
 
 Ask: "Which column says how long one request takes?"
 
 ### t2-same
 
-`/srv/db` and `table.dat` are on the original device; its table is one line over the whole device, `linear` or
-`delay`, every leg the original loop device from sector 0; `dmsetup deps` lists only that loop; the first 16 MiB are
-unchanged. Measured: 1 before and after (it guards the fix). Ask: "What would a copy to another volume have cost?"
+`/srv/db` and `table.dat` are on the original device; its table is exactly one `linear` line over the whole original
+loop device from sector 0; `dmsetup deps` lists only that loop; the first 16 MiB are unchanged. A `delay` target
+fails, whatever its value (20 ms passes `t2-await` but not this check; 0 ms fails too). Measured: 0 broken, 1 fixed.
+Ask: "What would a copy to another volume have cost?"
 
 ### t3-wal
 
@@ -54,30 +58,35 @@ to delete?"
 
 ### t4-db
 
-The `m8-db` from lab start runs, and in 2 s writes at least 10 log lines and counts at least 10 commits. Measured: 0
-broken, 1 fixed. Ask: "Why does a restart not count as a fix?"
+The `m8-db` from lab start runs and writes at least 10 log lines of its `db.log` in 2 s (best of 3 windows). Measured:
+0 broken, 1 fixed. Ask: "Why does a restart not count as a fix?"
 
 ### t4-slo
 
-The last 120 one-second samples, at least 90% good; `NA` until the window is full or if the monitor from lab start
-is not running. A sample is good with at least 5 commits, no new `enospc`, and at most `K` = 30 ms per write or flush
-(with 3 or more).
+The last 120 one-second samples, at least 90% good; `NA` until the window is full, if the monitor from lab start is not
+running, if anything is mounted over `/run/m8`, or if a value of 90 or more does not match a live 3-second sample. A
+sample is good with at least 5 commits (read from the database's position in `db.log`), no new `enospc`, and at most
+`K` = 30 ms per write or flush (when there was any). `/run/m8/slo.why` gives the number measured for each failure.
 
-| Faults present | Good samples of 35 |
+| Real faults present | Good samples |
 |---|---|
-| all three | 0 |
-| any two (3 combinations) | 0 |
-| any one (3 combinations) | 0 |
+| all three | 0 of 35 |
+| log and journal; log and delay; journal and delay | 0 of 35 each |
+| log only; journal only; delay only | 0 of 35 each |
 | none | 120 of 120 |
 
-With only the log or journal volume full, the failing conditions are `commits` and `enospc`; with only the delay,
-`wait` (and sometimes `commits`). Ask: "Which of the three conditions still fails, and what does that leave?"
+With the log or journal volume full, the failing conditions are `commits` and `enospc`; with only the delay, `wait`
+(and sometimes `commits`). On CI (earlier monitor, same thresholds) fixed runs were 97.5% good or better on both
+arches; the one amd64 runner with slow disk I/O (3 to 10 ms) had 3 bad seconds in about 2 minutes.
+Ask: "Which of the three conditions still fails, and what does that leave?"
 
 ### t4-report
 
-`report_ok=1` when the report mentions the deleted or open file, the delay, and the journal, the monitor runs, and at
-least 24 of the last 30 samples are good. Measured: 0 broken, 1 fixed. It accepts any wording with those words: read
-the report. Ask: "How did you find the second fault once the first was fixed?"
+`report_ok=1` when `cause_1` to `cause_3` each name one of the three problems, in any order (a deleted file still held
+open; delay or latency on a device or volume; journal segments that were archived or backed up), the monitor runs, at
+least 24 of the last 30 samples are good and a live sample agrees. Measured: 0 broken, 1 fixed. A correct report with
+unusual wording can fail: ask the learner to say what was deleted, what was slow and what filled the journal.
+Ask: "How did you find the second fault once the first was fixed?"
 
 ## Sim pitfalls
 

@@ -10,7 +10,7 @@ ready:
   probes:
     - node: node
       cmd: |-
-        test -f /run/mira/ready && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 6 ] && test -s /run/m8/slo && grep -q 'enospc=[1-9]' /run/m8/db.stat && test "$(ms_target db)" = delay && grep -q 'No space left' /var/log/m4-svc.log && ls -l "/proc/$(cat /run/mira-storage/m8/svc_pid)/fd" | grep -q '/var/log/db/app.log.1 (deleted)' && test "$(df --output=avail /var/log/db | tail -n1 | tr -d ' ')" -lt 64
+        test -f /run/mira/ready && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 6 ] && test -s /run/m8/slo && grep -q 'enospc=[1-9]' /run/m8/db.stat && test "$(ms_target db)" = delay && grep -q 'No space left' /var/log/m4-svc.log && ls -l "/proc/$(cat /run/mira-storage/m8/svc_pid)/fd" | grep -q '/var/log/db/app.log.1 (deleted)' && test "$(df --output=avail /var/log/db | tail -n1 | tr -d ' ')" -lt 64 && test "$(df --output=avail -k /srv/wal | tail -n1 | tr -d ' ')" -lt 1024
 tasks:
   - id: t1
     title: Find what fills the log volume
@@ -52,7 +52,7 @@ checks:
       number: {regex: '^same_ok=([0-9]+)', op: "==", value: 1}
     hints:
       - "The data must stay where it is: no copy to another volume, no new filesystem."
-      - "`dmsetup table` must still name the same loop device (its major:minor) from sector 0, over the whole device."
+      - "`dmsetup table` must show one line that passes every sector of the same loop device straight through, from sector 0."
   - id: t3-wal
     task: t3
     desc: the journal has room and nothing without a backup is gone
@@ -62,7 +62,7 @@ checks:
       number: {regex: '^wal_ok=([0-9]+)', op: "==", value: 1}
     hints:
       - "The journal volume is full of segments. Which of them are already safe somewhere else?"
-      - "`cat /srv/wal/ARCHIVED` names the last backed-up segment. Free space without touching any segment after it."
+      - "`cat /srv/wal/ARCHIVED` names the last backed-up segment."
   - id: t4-db
     task: t4
     desc: the same database process is committing again
