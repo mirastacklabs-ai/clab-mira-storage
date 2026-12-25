@@ -10,8 +10,8 @@ The plan and the lab briefs are in `docs/plans/`. The lab contract in the plan b
   must have `MIRA_DOCKER_CONTEXT=colima-mira-storage` exported or `--context colima-mira-storage` passed: without it,
   mira can pick another course's VM.
 - At most two labs of this course run on the VM at once. Take a slot before `lab start` or `lab verify`
-  (`mkdir <main checkout>/.dev/vm-slot-1` or `vm-slot-2`, your name in `<slot>/owner`) and release it after
-  `lab stop` and a clean leak check.
+  (`mkdir <main checkout>/.dev/vm-slot-1` or `vm-slot-2`, your name in the sibling file `.dev/vm-slot-N.owner`) and
+  release it with `rmdir` after `lab stop` and a clean leak check.
 - Create loop, dm and md devices only through the helper (`ms_*` in `images/node/mira-storage.sh`).
 - Stage files by name and sign off commits (`git commit -s`).
 - Shared files (`images/`, `scripts/`, `Makefile`, `course.yaml`, `.github/`, root docs) change through the course

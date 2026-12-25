@@ -52,7 +52,7 @@ Lab briefs: `docs/plans/labs/mN.md`. G0 finding: `docs/findings/g0-kernel-module
   context, so switch it back to `colima` at once.
 - Only the controller starts or stops `mira-storage`; agents never touch a Colima profile. Stop it when no work runs.
 - At most 2 labs run there at once: take a slot with `mkdir .dev/vm-slot-1` (or `-2`) in the main checkout before
-  `lab start`/`verify`, and remove it after `lab stop` and a clean leak check.
+  `lab start`/`verify` (owner in `.dev/vm-slot-N.owner`), and `rmdir` it after `lab stop` and a clean leak check.
 
 ## Workflow
 
