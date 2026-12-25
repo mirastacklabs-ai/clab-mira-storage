@@ -73,8 +73,11 @@ to delete?"
 
 ### t4-db
 
-The `m8-db` from lab start runs and writes at least 10 log lines of its `db.log` in 2 s (best of 3 windows). Measured:
-0 broken, 1 fixed. Ask: "Why does a restart not count as a fix?"
+The `m8-db` from lab start runs and commits at least 10 times in 2 s (best of 3 windows). A commit is a 64-byte line
+in the log file it holds open on the log volume (under any name), counted only with 8 KiB of `wchar` in `/proc/<pid>/io`
+for each. The heartbeat in `/run/m8/db.stat` must advance, `enospc` there must stay the same (no new failed write), and
+a stopped or traced process (state `T` or `t`) fails. Measured: 0 broken, 1 fixed. Ask: "Why does a restart not count
+as a fix?"
 
 ### t4-slo
 
@@ -93,6 +96,9 @@ advancing heartbeat, no new `enospc`, and at most
 
 With the log or journal volume full, the failing conditions are `commits` and `enospc`; with only the delay, `wait`
 (and sometimes `commits`).
+
+By the controller's ruling (2026-12-26), `K` = 50 ms departs from the plan's §5 margin of 1.5 times the worst fixed
+value, because amd64 runners spike to 42 ms; the SLO as a whole holds (fixed worst 97.5% against 90%, broken 0%).
 
 `K` = 50 ms comes from CI runs of both arches (5 runs of 12 samples per arch and variant, with `K` = 30):
 
@@ -115,6 +121,12 @@ least 24 of the last 30 samples are good and a live sample agrees. Measured: 0 b
 unusual wording can fail: ask the learner to say what was deleted, what was slow and what filled the journal.
 Ask: "How did you find the second fault once the first was fixed?"
 
+### Start-time limits
+
+The checks accept lab processes started within 180 s of the node's first process, and start records written within
+120 s of `/srv/db` being made. Measured on the arm64 VM: the monitor, the last process started, is 2 s after the first
+process, and its record 3.8 s after `/srv/db`. Not measured on amd64 runners.
+
 ## Sim pitfalls
 
 - Fixing in any order works. The database stalls until both space faults are fixed, so `iostat` on the database volume
@@ -134,7 +146,9 @@ Ask: "How did you find the second fault once the first was fixed?"
   - replacing the check scripts or tools (`/opt/lab`, `dmsetup`, `pgrep`) is not detected;
   - a bind mount over files under `/proc` of a lab process is not detected;
   - start records rewritten in the first 2 minutes of the node's life pass the pin;
-  - setting the VM's clock can move the times the start records are pinned to.
+  - setting the VM's clock can move the times the start records are pinned to;
+  - holding `db.stat` updates back (with a faked heartbeat) while moving the log position with `pidfd_getfd` and
+    `lseek` can hide failed writes from `t4-db` and `t4-slo`; `t1-logs` still fails.
 
 ## If stuck
 

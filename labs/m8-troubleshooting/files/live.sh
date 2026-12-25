@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: Apache-2.0
 # Shared by the checks and the monitor: devices and processes, taken from the running system.
 
+# the longest average wait per write or flush, in ms, that a good second may have
+# shellcheck disable=SC2034
+K=50
+
 # this node's device prefix, from the container id in its own mount table
 lab_id() {
 	h=$(sed -n 's|.*containers/\([0-9a-f]\{64\}\)/hostname.*|\1|p' /proc/self/mountinfo | head -n1 | cut -c1-12)
@@ -85,12 +89,23 @@ fd_on() {
 	return 1
 }
 
-# the database holds its table, a journal segment and its log on the lab's own disks; sets logfd
+# log_fd PID DEVICE: the fd of a regular file on DEVICE that PID holds open for writing, whatever its name now is
+log_fd() {
+	for f in /proc/"$1"/fd/*; do
+		if ! [ -f "$f" ] || [ "$(stat -L -c '%Hd:%Ld' "$f" 2>/dev/null)" != "$2" ]; then continue; fi
+		case $(awk '$1 == "flags:" {print $2}' "/proc/$1/fdinfo/${f##*/}" 2>/dev/null) in
+		*[1256]) echo "${f##*/}"; return 0 ;;
+		esac
+	done
+	return 1
+}
+
+# the database holds its table and a journal segment on the lab's disks, and writes its log to the logs disk; sets logfd
 # shellcheck disable=SC2034
 db_files() {
 	{ fd_on "$1" '*/table.dat' "$(dm_dev db)" >/dev/null && fd_on "$1" '*/wal-*.seg' "$(dm_dev wal)" >/dev/null &&
-		logfd=$(fd_on "$1" '*/db.log' "$(dm_dev logs)"); } ||
-		{ echo "the database does not have its files open on the lab's disks" >&2; return 1; }
+		logfd=$(log_fd "$1" "$(dm_dev logs)"); } ||
+		{ echo "the database must hold table.dat and a journal segment on the lab's disks, and a log file open for writing on the log volume" >&2; return 1; }
 }
 
 # pinned FILE MOUNT: FILE is as lab start wrote it: last changed within 120 s after MOUNT's filesystem was made

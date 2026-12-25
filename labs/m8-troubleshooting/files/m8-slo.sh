@@ -9,13 +9,12 @@
 # database's heartbeat must advance.
 # shellcheck source=labs/m8-troubleshooting/files/live.sh
 . /opt/lab/live.sh
-K=50
 d=/run/m8
 dev=$(dm_dev db)
 stat=/sys/dev/block/$dev/stat
 pid=$(the_one m8-db) || exit 1
 born=$(awk '{print $22}' "/proc/$pid/stat")
-logfd=$(fd_on "$pid" '*/db.log' "$(dm_dev logs)") || exit 1
+logfd=$(log_fd "$pid" "$(dm_dev logs)") || exit 1
 ring=
 good=0
 n=0

@@ -36,7 +36,7 @@ live_round() {
 		sleep 1
 		counters
 		if [ "$(commits "$p0" "${p:-0}" "$w0" "${w:-0}")" -ge 5 ] && [ "${b:-0}" -gt "$b0" ] &&
-			echo "$s0 ${s:-0 0}" | awk '{n = $3 - $1; exit !(n < 1 || $4 - $2 <= 50 * n)}'; then
+			echo "$s0 ${s:-0 0}" | awk -v k="$K" '{n = $3 - $1; exit !(n < 1 || $4 - $2 <= k * n)}'; then
 			live=$((live + 1))
 		fi
 	done
