@@ -21,7 +21,7 @@ check() {
 	unshare -m sh -c '
 		! mountpoint -q /srv/data || umount /srv/data || exit 1
 		mount /srv/data || exit 1
-		test "$(findmnt -rn -o MAJ:MIN --mountpoint /srv/data | tail -n1)" = "$1" || exit 1
+		test "$(stat -c %Hd:%Ld /srv/data)" = "$1" || exit 1
 		test -f /srv/data/ready
 	' remount "$want" >&2 || { echo "umount, mount /srv/data, ready file: failed" >&2; return 1; }
 }
