@@ -31,7 +31,11 @@ if [ ! -f "$t/table.sum" ]; then
 	dd if=/dev/zero of=/srv/db/table.dat bs=1M seek=16 count=16 conv=notrunc status=none
 	sync -f /srv/db
 
-	ms=$((80 + 20 * ($(od -An -N1 -tu1 /dev/urandom) % 4)))
+	case $(($(od -An -N1 -tu1 /dev/urandom) % 3)) in
+	0) ms=70 ;;
+	1) ms=110 ;;
+	*) ms=160 ;;
+	esac
 	loop=$(ms_backing db)
 	size=$(blockdev --getsz "$db")
 	ms_retable db "0 $size delay $loop 0 $ms $loop 0 $ms $loop 0 $ms" >/dev/null

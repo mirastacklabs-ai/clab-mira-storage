@@ -48,7 +48,7 @@ checks:
       number: {regex: '^same_ok=([0-9]+)', op: "==", value: 1}
     hints:
       - "The data must stay on the same device, and the database must work normally again, reads included."
-      - "`dmsetup table` must map the same loop device (its major:minor) straight through, and `/run/m5/db.stat` must keep counting."
+      - "Compare the major:minor under the volume (`dmsetup deps`) before and after your change, and watch that `/run/m5/db.stat` keeps counting."
 solution:
   - task: t1
     node: node

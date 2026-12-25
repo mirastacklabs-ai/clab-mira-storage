@@ -5,7 +5,7 @@ Run these on the node (`mira lab shell node`).
 ## Task 1: Find the slow device
 
 ```sh
-iostat -x 1 5                        # one dm device has w_await of 80 ms or more; the busiest by wkB/s does not
+iostat -x 1 5                        # one dm device has w_await of 70 ms or more; the busiest by wkB/s does not
 lsblk -o NAME,MAJ:MIN,SIZE,MOUNTPOINT
 dmsetup ls --tree
 d=/dev/mapper/$(mira-storage id)-db
