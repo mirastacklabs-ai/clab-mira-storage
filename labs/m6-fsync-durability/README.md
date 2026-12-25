@@ -61,6 +61,8 @@ m6-crash
 Nothing that was acknowledged may be lost, whenever the power fails. `mira lab check` repeats the test on a throwaway
 disk, once after the program ends and once while it is still running.
 
+Write the ledger with `write()` or `pwrite()`: the check reads these calls.
+
 To see the calls a program makes:
 
 ```sh

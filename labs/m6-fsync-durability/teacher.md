@@ -31,7 +31,9 @@ nearly full, so it stops 94 entries in). Both always run; `lost` is the first cu
 second's. Only the second cut fails a program that syncs once, after its last ack. `lost=NA` means the program did not acknowledge
 all 200 entries, or did not stop part of the way through the second run.
 The second run is also traced: an ack written before a sync had put its record on the disk counts as lost, so syncing
-after the ack fails too. Ask: "What if the power had failed halfway through the run?"
+after the ack fails too.
+By design the check also fails a fix that writes or syncs the ledger through `mmap` with `msync`, `io_uring` or Linux
+AIO, or fills it with `copy_file_range` or `sendfile`: it reads only the plain write and sync calls. Ask: "What if the power had failed halfway through the run?"
 
 Measured on arm64 (colima, kernel 6.8), 10 runs each, all identical; acknowledged/lost per cut:
 
@@ -46,6 +48,9 @@ The last row passes both cuts and fails only on the order of the calls. The 95th
 so it is in the trace but was never delivered. A group commit with a writer thread (10 runs), a sync per batch of 20,
 `O_DSYNC`, `O_SYNC` and `syncfs` give `lost=0`; `sync()` per record gives `lost=95`. The check takes 0.2 to 0.7 s, and
 about 9 s when the program hangs.
+
+CI probe (run 51845621222; 3 runs of 12 samples for each of amd64 and arm64 and each variant): the first build printed
+`lost=200` in 72 of 72 samples, the fixed build `lost=0` in 72 of 72.
 
 ### t2-proof
 
@@ -66,6 +71,8 @@ Measured: `proof_ok=0` before, `proof_ok=1` after. Ten `m6-crash` runs of the fi
 - Remounting `/srv/ledger` with `-o sync` or `commit=1` changes what `m6-crash` shows, but `t2-durable` mounts its own
   disk, so only the program's own syncing passes it.
 - `strace` on a run against `/srv/ledger` appends records to the learner's ledger; this does no harm.
+- A correct fix that uses `mmap` with `msync`, `io_uring`, AIO, `copy_file_range` or `sendfile` fails `t2-durable` by
+  design. Ask the learner to use `write()` or `pwrite()` for the ledger.
 - `/run/m6/crash.log` starts empty again after `mira lab reset`.
 - The program is slower after the fix: every entry now waits for the disk.
 

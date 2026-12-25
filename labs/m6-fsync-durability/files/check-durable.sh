@@ -23,6 +23,12 @@ early_acks() {
 		}
 		function enter(pid, name, s,    p, n, i, a, k) {
 			p = path(s)
+			# data moved to the ack pipe by other routes cannot be matched to records, and io_uring hides its writes
+			if (name == "io_uring_enter" || (name ~ /^(sendfile|sendfile64|splice|vmsplice|tee)$/ && index(s, "<" pipe ">"))) {
+				acked = 1
+				bad++
+			}
+			if (name == "close" && p == ledger) delete always[fdnum(s)]
 			if (name ~ /write/ && p == pipe) {
 				n = seqs(s, a)
 				for (i = 1; i <= n; i++) { acked = 1; if (!(a[i] in durable) && !(a[i] in early)) { early[a[i]] = 1; bad++ } }
@@ -41,7 +47,7 @@ early_acks() {
 				n = split(snap[pid], a, " ")
 				for (i = 1; i <= n; i++) { durable[a[i]] = 1; delete pending[a[i]] }
 				delete snap[pid]
-			} else if (name == "openat" || name == "open") {
+			} else if (name == "openat" || name == "open" || name == "openat2") {
 				if (index(ret, "<" ledger ">")) always[r] = (s ~ /O_D?SYNC/)
 			} else if ((name ~ /^dup/ || (name == "fcntl" && s ~ /F_DUPFD/)) && p == ledger) {
 				always[r] = always[fdnum(s)]
@@ -71,8 +77,11 @@ members() {
 blocked() {
 	for p in $(members); do
 		[ "$(readlink "/proc/$p/exe" 2>/dev/null)" = "$bin" ] || continue
-		[ "$(awk '$1 == "State:" {print $2}' "/proc/$p/status" 2>/dev/null)" = S ] || continue
-		! grep -q pipe_write /proc/"$p"/task/*/wchan 2>/dev/null || return 0
+		# one and the same thread must be asleep and in the pipe write
+		for t in /proc/"$p"/task/*; do
+			[ "$(sed 's/.*) //' "$t/stat" 2>/dev/null | cut -c1)" = S ] || continue
+			! grep -q pipe_write "$t/wchan" 2>/dev/null || return 0
+		done
 	done
 	return 1
 }
@@ -80,6 +89,15 @@ blocked() {
 # end everything the second run started
 stop_run() {
 	[ -n "$pid" ] || return 0
+	# the program first: the tracer then ends by itself and writes out its whole trace
+	for p in ${pidns:+$(members)}; do
+		[ "$(readlink "/proc/$p/exe" 2>/dev/null)" != "$bin" ] || kill -9 "$p" 2>/dev/null
+	done
+	i=0
+	while [ "$i" -lt 20 ] && grep -q '^State:.[^Z]' "/proc/$pid/status" 2>/dev/null; do
+		i=$((i + 1))
+		sleep 0.1
+	done
 	for p in "$pid" ${pidns:+$(members)}; do kill -9 "$p" 2>/dev/null; done
 	wait "$pid" 2>/dev/null
 	pid=
@@ -100,7 +118,7 @@ cut_running() {
 	head -c $((16 * $(getconf PAGESIZE) - 1600)) /dev/zero >&3
 	sync -f "$tmp/mnt" || return 1
 	unshare -p -f --kill-child strace -f -qq -y -s 65536 -o "$tmp/tr" \
-		-e trace=?open,openat,write,writev,pwrite64,pwritev,?pwritev2,fsync,fdatasync,sync,syncfs,dup,?dup2,dup3,fcntl \
+		-e trace=?open,openat,?openat2,close,?sendfile,?sendfile64,?splice,?vmsplice,?tee,?io_uring_enter,write,writev,pwrite64,pwritev,?pwritev2,fsync,fdatasync,sync,syncfs,dup,?dup2,dup3,fcntl \
 		-e inject=sync:retval=0 \
 		"$bin" --dir "$tmp/mnt" --acks "$tmp/pipe" --count 200 --run 2 </dev/null >/dev/null 2>&1 3>&- 4<&- 8>&- 9>&- &
 	pid=$!
