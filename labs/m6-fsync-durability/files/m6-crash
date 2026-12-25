@@ -1,0 +1,41 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+# Run m6-ledger on /srv/ledger, cut the power right after it, and count what survived.
+set -u
+# shellcheck source=images/node/mira-storage.sh
+. /usr/local/lib/mira-storage.sh
+# shellcheck source=labs/m6-fsync-durability/files/crash-lib.sh
+. /opt/lab/crash-lib.sh
+mnt=/srv/ledger
+bin=/usr/local/bin/m6-ledger
+count=200
+
+mkdir -p /run/m6
+exec 9>/run/m6/lock
+flock -w 30 9 || { echo "m6-crash: another run is busy" >&2; exit 1; }
+
+dev=/dev/mapper/$(ms_id)-ledger
+majmin=$(ms_majmin "$dev") || exit 1
+
+# leave the disk usable however this ends
+restore() {
+	dmsetup resume --noudevsync "${dev##*/}" 2>/dev/null
+	if [ "$(ms_target ledger)" = flakey ]; then
+		ms_retable ledger "0 $(blockdev --getsz "$dev") linear $(ms_backing ledger) 0" >/dev/null
+	fi
+	mountpoint -q "$mnt" || mount -o commit=60 "$dev" "$mnt"
+}
+restore
+trap restore EXIT
+trap 'exit 1' INT TERM HUP
+
+[ -x "$bin" ] || { echo "m6-crash: no $bin, build it first" >&2; exit 1; }
+mountpoint -q "$mnt" || mount -o commit=60 "$dev" "$mnt" || exit 1
+[ "$(stat -c '%Hd:%Ld' "$mnt")" = "$majmin" ] ||
+	{ echo "m6-crash: $mnt is not on the ledger disk (something mounted over it?)" >&2; exit 1; }
+
+run=$(($(cat /run/m6/run 2>/dev/null || echo 0) + 1))
+echo "$run" >/run/m6/run
+sum=$(sha256sum "$bin" | cut -d' ' -f1)
+line=$(crash_run ledger "$mnt" "$bin" "$count" "$run" "/run/m6/acks.$run") || exit 1
+printf '%s bin=%s\n' "$line" "$sum" | tee -a /run/m6/crash.log
