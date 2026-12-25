@@ -1,0 +1,120 @@
+# SPDX-License-Identifier: Apache-2.0
+# On a vX.Y.Z tag: full CI on both arches, push the multi-arch node image to GHCR, then publish course.tar.gz.
+# Image first, then the release asset, so `mira course add storage` never points at a missing image.
+# After the first push, the GHCR package mira-storage-node must be made public by hand, once.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  version-check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make version-check
+        env:
+          TAG: ${{ github.ref_name }}
+
+  image:
+    name: push image (${{ matrix.arch }})
+    needs: [ci, version-check]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        include:
+          - {os: ubuntu-24.04, arch: amd64}
+          - {os: ubuntu-24.04-arm, arch: arm64}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push by digest
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: images/node
+          platforms: linux/${{ matrix.arch }}
+          provenance: false
+          outputs: type=image,name=ghcr.io/mirastacklabs-ai/mira-storage-node,push-by-digest=true,name-canonical=true,push=true
+      - name: Record the digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          mkdir digests
+          touch "digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digests/*
+          retention-days: 1
+          if-no-files-found: error
+
+  manifest:
+    needs: image
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: digest-*
+          path: digests
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Create the multi-arch tag
+        working-directory: digests
+        run: |
+          set -euo pipefail
+          image=ghcr.io/mirastacklabs-ai/mira-storage-node
+          refs=()
+          for d in *; do refs+=("$image@sha256:$d"); done
+          test "${#refs[@]}" -eq 2
+          docker buildx imagetools create -t "$image:${GITHUB_REF_NAME#v}" "${refs[@]}"
+
+  publish:
+    needs: manifest
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make course.tar.gz DOCKER=docker
+      - run: sha256sum course.tar.gz > course.tar.gz.sha256
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version=${GITHUB_REF_NAME#v}
+          {
+            echo "Linux Storage course $version for mira v0.3.0 or later: \`mira course add storage\`."
+            echo
+            echo "Node image: \`ghcr.io/mirastacklabs-ai/mira-storage-node:$version\` (linux/amd64, linux/arm64)."
+          } > notes.md
+          gh release create "$GITHUB_REF_NAME" course.tar.gz course.tar.gz.sha256 \
+            --title "storage $GITHUB_REF_NAME" --notes-file notes.md

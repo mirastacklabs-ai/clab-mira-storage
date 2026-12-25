@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: Apache-2.0
+# M1: one node with two new disks. They are set up in files/start.sh (spoilers).
+name: m1-block-devices
+topology:
+  defaults:
+    kind: linux
+  nodes:
+    node:
+      kind: linux
+      image: ghcr.io/mirastacklabs-ai/mira-storage-node:0.1.0
+      image-pull-policy: IfNotPresent
+      binds:
+        - files:/opt/lab:ro
+      exec:
+        - sh /opt/lab/start.sh
