@@ -9,14 +9,14 @@ df -h /var/log/app
 du -sh /var/log/app
 lsof +L1
 p=$(cat /var/log/app/m4-svc.pid)
-ls -l /proc/$p/fd    # one link ends in "app.log.1 (deleted)"
+ls -l /proc/$p/fd    # one link ends in "app.log.1 (deleted)"; its number differs from start to start
 ```
 
 The path reads `app.log.1` because the file was renamed before `gzip` removed that name. Take the descriptor number
 from `ls` (or the `FD` column of `lsof`, without the trailing letter) and the size from `SIZE/OFF`.
 
 ```sh
-fd=3
+fd=$(ls -l /proc/$p/fd | awk '/app.log.1 \(deleted\)/ {print $9}')
 printf 'pid=%s\nfd=%s\nsize_mib=%s\n' "$p" "$fd" $(($(stat -L -c %s /proc/$p/fd/$fd) / 1048576)) \
   > /root/results/m4-space.txt
 ```
@@ -44,6 +44,13 @@ Copy and truncate also works:
 ```sh
 cp "$1/app.log" "$1/app.log.1" && : > "$1/app.log"
 gzip -f "$1/app.log.1"
+```
+
+Then rotate the real log with the fixed script:
+
+```sh
+sh /usr/local/bin/m4-rotate /var/log/app
+ls -l /var/log/app /proc/$(cat /var/log/app/m4-svc.pid)/fd
 ```
 
 ## Apply it all

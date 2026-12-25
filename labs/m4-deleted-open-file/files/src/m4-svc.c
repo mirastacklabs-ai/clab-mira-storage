@@ -103,19 +103,14 @@ static void prefill(int fd, long mib)
 	}
 }
 
-static int write_pidfile(const char *path)
+static int write_pid(const char *tmp)
 {
-	char tmp[4096];
-	FILE *f;
+	FILE *f = fopen(tmp, "w");
 
-	snprintf(tmp, sizeof(tmp), "%s.tmp", path);
-	f = fopen(tmp, "w");
 	if (!f)
 		return -1;
 	fprintf(f, "%ld\n", (long)getpid());
-	if (fclose(f) != 0)
-		return -1;
-	return rename(tmp, path);
+	return fclose(f);
 }
 
 int main(int argc, char **argv)
@@ -135,8 +130,9 @@ int main(int argc, char **argv)
 	unsigned long seq = 0;
 	long owed = 0;
 	char head[64];
+	char tmp[4096];
 	char *line;
-	int c, fd;
+	int c, fd, published;
 
 	while ((c = getopt_long(argc, argv, "", opts, NULL)) != -1) {
 		switch (c) {
@@ -172,18 +168,22 @@ int main(int argc, char **argv)
 	if (!line)
 		return 1;
 	fd = open_log(log);
-	if (fd < 0)
+	// a full volume is not fatal: the loop tries again
+	if (fd < 0 && errno != ENOSPC)
 		return 1;
-	prefill(fd, fill);
-	// written last: once it is there, the service is ready
-	if (write_pidfile(pidfile) != 0) {
-		complain(pidfile);
-		return 1;
-	}
+	// written while there is room, renamed once the prefill is over: a rename needs no data block
+	snprintf(tmp, sizeof(tmp), "%s.tmp", pidfile);
+	if (write_pid(tmp) != 0)
+		complain(tmp);
+	if (fd >= 0)
+		prefill(fd, fill);
+	published = rename(tmp, pidfile) == 0;
 
 	while (!quit) {
 		size_t len;
 
+		if (!published)
+			published = write_pid(tmp) == 0 && rename(tmp, pidfile) == 0;
 		if (reopen) {
 			reopen = 0;
 			if (fd >= 0)

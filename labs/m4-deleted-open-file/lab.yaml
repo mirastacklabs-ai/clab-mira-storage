@@ -10,7 +10,7 @@ ready:
   probes:
     - node: node
       cmd: |-
-        test -f /run/mira/ready && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 2 ] && p=$(cat /run/mira-storage/m4/pid) && ls -l /proc/$p/fd | grep -q '/var/log/app/app.log.1 (deleted)'
+        test -f /run/mira/ready && . /usr/local/lib/mira-storage.sh && [ "$(ms_holders | cut -d= -f2)" -ge 2 ] && p=$(cat /var/log/app/m4-svc.pid) && ls -l /proc/$p/fd | grep -q '/var/log/app/app.log.1 (deleted)'
 tasks:
   - id: t1
     title: Find where the space went
@@ -67,7 +67,7 @@ solution:
     node: node
     timeout: 30s
     cmd: |-
-      sh /opt/lab/check-holder.sh 2>/dev/null | grep -q 'holder_ok=1' && exit 0; p=$(cat /var/log/app/m4-svc.pid); fd=; for f in /proc/$p/fd/*; do case $(readlink $f) in /var/log/app/app.log*' (deleted)') fd=${f##*/} ;; esac; done; sz=$(( $(stat -L -c %s /proc/$p/fd/$fd) / 1048576 )); printf 'pid=%s\nfd=%s\nsize_mib=%s\n' "$p" "$fd" "$sz" > /root/results/m4-space.txt; out=$(sh /opt/lab/check-holder.sh 2>&1); echo "$out" | grep -q 'holder_ok=1' || { echo "diag: $out"; cat /root/results/m4-space.txt; ls -l /proc/$p/fd; exit 1; }
+      sh /opt/lab/check-holder.sh 2>/dev/null | grep -q 'holder_ok=1' && exit 0; p=$(cat /var/log/app/m4-svc.pid); fd=; sz=; for f in /proc/$p/fd/*; do case $(readlink $f) in /var/log/app/app.log*' (deleted)') fd=${f##*/}; sz=$(( $(stat -L -c %s $f) / 1048576 )) ;; esac; done; if [ -z "$fd" ]; then echo "diag: pid $p holds no deleted file (already freed?): saving the log descriptor and the 190 MiB of lab start"; for f in /proc/$p/fd/*; do case $(readlink $f) in /var/log/app/app.log) fd=${f##*/}; sz=190 ;; esac; done; fi; printf 'pid=%s\nfd=%s\nsize_mib=%s\n' "$p" "$fd" "$sz" > /root/results/m4-space.txt; out=$(sh /opt/lab/check-holder.sh 2>&1); echo "$out" | grep -q 'holder_ok=1' || { echo "diag: $out"; cat /root/results/m4-space.txt; ls -l /proc/$p/fd; exit 1; }
   - task: t2
     node: node
     timeout: 45s

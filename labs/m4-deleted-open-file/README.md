@@ -59,7 +59,9 @@ Make `df` and `du` agree again. The same `m4-svc` process (same PID, not a resta
 
 Change `/usr/local/bin/m4-rotate` so that a rotation never leaves a deleted file open. It must still keep the old
 lines in `app.log.1` or `app.log.1.gz`, start an `app.log` that the service writes to, and work on the directory
-given as its argument.
+given as its argument. The script is POSIX `sh` (it runs as `sh m4-rotate DIR`), so no bash-only syntax.
+
+Then rotate the real log with your script: `sh /usr/local/bin/m4-rotate /var/log/app`.
 
 Check your work with `mira lab check`; `mira lab hint --check <check-id>` helps with one check.
 

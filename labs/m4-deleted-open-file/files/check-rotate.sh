@@ -1,24 +1,21 @@
 #!/bin/sh
 # SPDX-License-Identifier: Apache-2.0
 # t3-rotate: one rotation of a throwaway log, with a throwaway instance of the service.
-d=/tmp/m4chk.$$
-log=$d/app.log
-pid=
-
-cleanup() {
-	[ -z "$pid" ] || kill -9 "$pid" 2>/dev/null
-	rm -rf "$d"
-}
-trap cleanup EXIT
-trap 'exit 1' HUP INT TERM
+# It all runs in its own mount and PID namespace: the script cannot reach the real service or the real log.
 
 pos() {
 	awk '$1 == "pos:" {print $2}' "/proc/$pid/fdinfo/$logfd"
 }
 
+# inside the namespace; everything started here ends with it
 check() {
-	mkdir "$d" || return 1
-	/usr/local/bin/m4-svc --log "$log" --pidfile "$d/m4-svc.pid" --prefill 1 --rate 64 </dev/null >/dev/null 2>&1 &
+	d=$1
+	log=$d/app.log
+	mount -t tmpfs m4chk /var/log/app || return 1
+	# a fresh build from the lab's source, not whatever is installed
+	cp -r /opt/lab/src "$d/src" || return 1
+	make -s -f /usr/local/share/mira-storage/app.mk -C "$d/src" >&2 || return 1
+	"$d/src/m4-svc" --log "$log" --pidfile "$d/m4-svc.pid" --prefill 1 --rate 64 </dev/null >/dev/null 2>&1 &
 	pid=$!
 	i=0
 	while [ ! -s "$d/m4-svc.pid" ]; do
@@ -26,24 +23,22 @@ check() {
 		[ "$i" -le 50 ] || { echo "the test instance did not start" >&2; return 1; }
 		sleep 0.1
 	done
-	# the script sees an empty directory on /var/log/app, so a check never rotates the real log
-	# shellcheck disable=SC2016
-	timeout -k 1 8 unshare -m sh -c 'mount -t tmpfs m4chk /var/log/app && exec sh /usr/local/bin/m4-rotate "$1"' \
-		m4chk "$d" </dev/null >&2 || echo "m4-rotate failed or did not end" >&2
+	timeout -k 1 8 sh /usr/local/bin/m4-rotate "$d" </dev/null >&2 || echo "m4-rotate failed or did not end" >&2
 	sleep 1
 
 	case $(awk '{print $3}' "/proc/$pid/stat" 2>/dev/null) in
 	'' | Z | X | T) echo "the service did not survive the rotation" >&2; return 1 ;;
 	esac
+	[ -f "$log" ] || { echo "there is no app.log after the rotation" >&2; return 1; }
+	new=$(stat -c '%Hd:%Ld %i' "$log")
 	logfd=
 	for f in /proc/"$pid"/fd/*; do
 		l=$(readlink "$f")
 		case $l in
 		*' (deleted)') echo "after the rotation the service holds a deleted file: $l" >&2; return 1 ;;
-		"$log") logfd=${f##*/} ;;
 		esac
+		[ "$(stat -L -c '%Hd:%Ld %i' "$f")" != "$new" ] || logfd=${f##*/}
 	done
-	[ -f "$log" ] || { echo "there is no app.log after the rotation" >&2; return 1; }
 	[ -n "$logfd" ] || { echo "the service does not write to the new app.log" >&2; return 1; }
 	a=$(pos)
 	sleep 1
@@ -57,4 +52,16 @@ check() {
 	return 1
 }
 
-if check; then printf 'rotate_ok=1'; else printf 'rotate_ok=0'; fi
+if [ "${1:-}" = inside ]; then
+	check "$2"
+	exit
+fi
+
+d=$(mktemp -d /tmp/m4chk.XXXXXX) || exit 1
+trap 'rm -rf "$d"' EXIT
+trap 'exit 1' HUP INT TERM
+if timeout -k 1 17 unshare -m -p -f --mount-proc --kill-child sh "$0" inside "$d" >&2; then
+	printf 'rotate_ok=1'
+else
+	printf 'rotate_ok=0'
+fi
