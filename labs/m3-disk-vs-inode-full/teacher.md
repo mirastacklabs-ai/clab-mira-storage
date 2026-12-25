@@ -14,19 +14,21 @@
 
 ## Checks
 
-Six deploy and solve cycles on arm64 (both assignments) gave the same values: broken `cause_ok=0`, `writes_ok=0`,
-`headroom_pct=0`, `queue_ok=1`; fixed `cause_ok=1`, `writes_ok=1`, `headroom_pct=96`, `queue_ok=1`.
+Deploy and solve cycles on arm64 (both assignments; six with 1024 inodes, one with 1536) gave these values: broken `cause_ok=0`, `writes_ok=0`,
+`headroom_pct=0`, `queue_ok=1`; fixed `cause_ok=1`, `writes_ok=1`, `headroom_pct=95` to `96`, `queue_ok=1`.
 
 ### t1-cause
 
-Both lines of the saved file must name what that volume ran out of, and both mount points must still hold the lab's
-volumes. A guess is right one time in four. Measured: `cause_ok=0` with no file, `cause_ok=1` with the right one.
+Both mount point lines of the saved file must name what that volume ran out of, `inode_count=` must be the total inode
+count of the volume that ran out of inodes (live `df -i`, or for a grown volume the count it was made with), and both
+mount points must still hold the lab's volumes. A blind guess is right one time in six (two assignments, three inode
+counts). Measured: `cause_ok=0` with no file, `cause_ok=1` with the right one.
 Ask: "What two things does a filesystem need to make a new file with content?"
 
 ### t2-writes
 
-Over 3 s both `*_ok` counters in `/run/m3/writer` advance, neither `*_fail` does, `m3-writer` runs, and each
-`incoming/` holds a 512 byte file written in the last 5 s. Measured: `writes_ok=0` before (0 successful writes in 36
+Over 3 s both `*_ok` counters in `/run/m3/writer` advance, neither `*_fail` does, `m3-writer` is the lab's script and
+runs (not stopped), and each `incoming/` holds a 512 byte file with blocks, named for the last 5 s. Measured: `writes_ok=0` before (0 successful writes in 36
 beats), `writes_ok=1` after. It can pass after a partial cleanup; `t2-headroom` catches that.
 Ask: "Which counter still moves, and which volume does it belong to?"
 
@@ -45,7 +47,8 @@ Ask: "What would the app lose if this directory were emptied?"
 
 ## Sim pitfalls
 
-- Which volume is out of inodes is random at every start and `mira lab reset`; an old answer file may be wrong.
+- Which volume is out of inodes, and its inode count, are random at every start and `mira lab reset`; an old answer file
+  may be wrong.
 - `rm sessions/*` with very many files can fail with "Argument list too long" on real servers; `find -delete` does not.
 - Deleting a file that a process still holds open frees nothing (that is m4).
 - Growing a volume (`truncate` its image file, `losetup -c`, reload the dm table, `resize2fs`) is a real fix and is
@@ -66,4 +69,4 @@ use:
 
 - `cat /root/results/snapshot.txt`
 - `cat /root/results/m3-cause.txt`
-- `ps -ef` to find the pid of `m3-writer`, then `cat /proc/<pid>/status`
+- `ps` to find the pid of `m3-writer`, then `cat /proc/<pid>/status`

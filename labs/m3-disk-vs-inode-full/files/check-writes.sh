@@ -9,8 +9,16 @@ counter() {
 	printf '%s\n' "$2" | tr ' ' '\n' | sed -n "s/^$1=\([0-9]\{1,\}\)$/\1/p"
 }
 
+# the writer is the lab's script, running and not stopped
 alive() {
-	pgrep -f '^/bin/sh /usr/local/bin/m3-writer$' >/dev/null || { echo "m3-writer is not running" >&2; return 1; }
+	cmp -s /usr/local/bin/m3-writer /opt/lab/m3-writer || { echo "m3-writer was changed" >&2; return 1; }
+	pids=$(pgrep -f '^/bin/sh /usr/local/bin/m3-writer$') || { echo "m3-writer is not running" >&2; return 1; }
+	for p in $pids; do
+		# gone already: a short-lived subshell
+		case $(sed 's/.*) //' "/proc/$p/stat" 2>/dev/null) in
+		[Tt]\ *) echo "m3-writer is stopped" >&2; return 1 ;;
+		esac
+	done
 }
 
 check() {
@@ -30,13 +38,20 @@ check() {
 			return 1
 		fi
 	done
-	# the files themselves: a full 512 byte one, written in the last few seconds, on each volume
+	# the files themselves: a full one with blocks, named for the last few seconds, on each volume
 	now=$(date +%s)
 	while read -r mnt _ majmin _; do
 		fresh=
 		for g in "$mnt"/incoming/in-*; do
-			[ "$(stat -c '%Hd:%Ld %s' "$g" 2>/dev/null)" = "$majmin 512" ] || continue
-			[ $((now - $(stat -c %Y "$g" 2>/dev/null || echo 0))) -gt 5 ] || fresh=1
+			ts=${g##*/in-}
+			case $ts in
+			'' | *[!0-9]*) continue ;;
+			esac
+			[ $((now - ts)) -le 5 ] || continue
+			[ $((ts - now)) -le 5 ] || continue
+			# shellcheck disable=SC2046
+			set -- $(stat -c '%Hd:%Ld %s %b' "$g" 2>/dev/null)
+			[ "${1:-} ${2:-}" = "$majmin 512" ] && [ "${3:-0}" -gt 0 ] && fresh=1
 		done
 		[ -n "$fresh" ] || { echo "no new file in $mnt/incoming" >&2; return 1; }
 	done <"$T/vols"

@@ -18,7 +18,13 @@ store() {
 	fi
 	for g in "$1"/incoming/in-*; do
 		[ -e "$g" ] || continue
-		[ $((now - ${g##*/in-})) -le 10 ] 2>/dev/null || rm -f "$g"
+		case ${g##*/in-} in
+		'' | *[!0-9]*)
+			rm -f "$g"
+			continue
+			;;
+		esac
+		[ $((now - ${g##*/in-})) -le 10 ] || rm -f "$g"
 	done
 	return "$rc"
 }

@@ -8,7 +8,13 @@ check() {
 	volumes_ok || return 1
 	min=100
 	while read -r mnt _; do
-		for used in $(df --output=ipcent,pcent "$mnt" | tail -n1 | tr -d '%'); do
+		# shellcheck disable=SC2046
+		set -- $(df --output=ipcent,pcent "$mnt" | tail -n1 | tr -d '%')
+		[ "$#" = 2 ] || return 1
+		for used in "$@"; do
+			case $used in
+			'' | *[!0-9]*) echo "no usage figures for $mnt" >&2; return 1 ;;
+			esac
 			free=$((100 - used))
 			[ "$free" -ge "$min" ] || min=$free
 		done

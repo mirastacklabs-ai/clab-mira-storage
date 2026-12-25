@@ -42,11 +42,13 @@ alive: do not kill them.
 
 ## Task 1: Find why each volume refuses writes
 
-Each volume ran out of one thing. Find out which, and save `/root/results/m3-cause.txt` with one line per volume:
+Each volume ran out of one thing. Find out which, and save `/root/results/m3-cause.txt` with one line per volume, plus
+the total number of inodes (used and free) of the volume that ran out of inodes:
 
 ```text
 /var/spool/app=<inodes|blocks>
 /var/lib/app/cache=<inodes|blocks>
+inode_count=<total inodes of the volume that ran out of them>
 ```
 
 ## Task 2: Make the writes succeed again
@@ -60,6 +62,6 @@ Check your work with `mira lab check`; `mira lab hint --check <check-id>` helps 
 
 | Real | Modelled or limited |
 |---|---|
-| ext4 block and inode accounting, `ENOSPC`, `df`, `du` | 1024 inodes stand in for the millions of tiny files of a real server |
+| ext4 block and inode accounting, `ENOSPC`, `df`, `du` | 1024 to 2048 inodes stand in for the millions of tiny files of a real server |
 | The kernel block layer and device-mapper | The volumes are 64 MiB sparse files inside the node |
 | | The lab has no dashboards |

@@ -10,10 +10,11 @@ df -i /var/spool/app /var/lib/app/cache
 ```
 
 The volume with `Use%` 100% is out of blocks; the one with `IUse%` 100% is out of inodes. Which is which is chosen at
-random at every start. Write it down, for example:
+random at every start, and so is that volume's inode count (1024, 1536 or 2048): `df -i` shows it under `Inodes`. Write
+both down, for example:
 
 ```sh
-printf '/var/spool/app=inodes\n/var/lib/app/cache=blocks\n' > /root/results/m3-cause.txt
+printf '/var/spool/app=inodes\n/var/lib/app/cache=blocks\ninode_count=1536\n' > /root/results/m3-cause.txt
 ```
 
 ## Task 2: Make the writes succeed again
