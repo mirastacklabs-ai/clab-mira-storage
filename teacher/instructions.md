@@ -113,7 +113,8 @@ Say this when a number or a failure comes up.
 
 ### Shell, results and time
 
-- Use the shell line from `start_lab`, `resume` or `lab_status`. From the CLI it is `mira lab shell node`.
+- Use the shell line from `start_lab`, `resume` or `lab_status`. From the CLI it is
+  `docker exec -it clab-mira-storage-<lab-id>-node bash` (on macOS add `--context colima-mira-lab` after `docker`).
 - `/root/results` is lost when the lab stops. Before `stop_lab`, offer:
   `docker cp clab-mira-storage-<lab-id>-node:/root/results ./<lab-id>-results` (on macOS add
   `--context colima-mira-lab` after `docker`).

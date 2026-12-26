@@ -54,7 +54,8 @@ The course lists `compute` and `memory` as recommended first. That is advice onl
 
    ```sh
    mira lab start storage/m1
-   mira lab shell node
+   # open the node; macOS: add --context colima-mira-lab after docker
+   docker exec -it clab-mira-storage-m1-block-devices-node bash
    mira lab check            # run the checks
    mira lab hint             # one hint at a time
    mira lab stop             # destroy the lab
@@ -96,7 +97,7 @@ the tutor reads the result.
 ## Panel
 
 While a lab runs, `mira lab panel` serves its tasks, checks and hints at `http://127.0.0.1:13100`. This course has no
-dashboards in v0.1.0, so the topology pane says that telemetry is off.
+dashboards yet, so the topology pane says that telemetry is off.
 
 ## What's real vs modelled
 

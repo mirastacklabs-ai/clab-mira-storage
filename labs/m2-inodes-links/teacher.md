@@ -9,7 +9,7 @@ Follow these in every turn of this lab. They are for you, not for reading out.
 3. **`show` sees** only `iostat`, `pidstat`, `vmstat`, `ps`, `pstree`, `top -b -n1`, `free`, `uptime`, some `/proc` files and `/root/results`.
 4. **For `df`, `lsblk`, `lsof`, `dmsetup`, `mdadm`, `/proc/mdstat`:** ask them to run `mira-storage snapshot`, then `cat /root/results/snapshot.txt`; ask again after any change. For `du` or `ls`, ask for the output. Never claim you ran these.
 5. **No real disks:** lab disks are files in the node. Only this node's `mst…` devices (`mira-storage id`), never `/dev/vda`, a global `sync`, `drop_caches` or sysctls. Before `mkfs`, `dmsetup` or `mdadm` changes, have them name the device.
-6. **Before `stop_lab`:** `/root/results` is lost, so `ls` it and offer `docker cp clab-mira-storage-<lab-id>-node:/root/results ./<lab-id>-results` (macOS: `docker --context colima-mira-lab cp ...`). Stopping removes the lab's devices.
+6. **Before `stop_lab`:** `/root/results` is lost, so `ls` it and offer `docker cp clab-mira-storage-<lab-id>-node:/root/results ./<lab-id>-results` (macOS: `docker --context colima-mira-lab cp ...`). Stopping removes its loop and dm devices; an md array (M7) stays until the next storage lab start.
 7. **Say before you call** `demo_fix`, `apply`, `reset_lab` or `redo_task` what it changes.
 <!-- session-rules:end -->
 
@@ -26,7 +26,7 @@ Follow these in every turn of this lab. They are for you, not for reading out.
 
 - t1: symlinks as stored paths, dangling links, `find -xtype l`, `readlink`.
 - t2: relative and absolute targets, resolution at use time, `ln -sfn`.
-- t3: inodes, hard links, link count, `cp` makes a new inode, `ln -f` direction.
+- t3: inodes, hard links, link count, a `cp` never shares the source's inode, `ln -f` direction.
 
 ## Checks
 

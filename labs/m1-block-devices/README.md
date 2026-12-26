@@ -4,7 +4,8 @@ Level: L1. A new 256 MiB disk was attached to this machine for the app's data, b
 
 ```sh
 mira lab start storage/m1
-mira lab shell node
+# macOS: add --context colima-mira-lab after docker
+docker exec -it clab-mira-storage-m1-block-devices-node bash
 ```
 
 ## Background

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 id: storage
 title: Linux Storage
-version: 0.1.0
+version: 0.1.1
 core: ">=0.3.0"
 requires: [compute, memory]
 vm:

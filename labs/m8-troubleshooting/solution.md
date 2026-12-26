@@ -1,6 +1,7 @@
 # M8 solution
 
-Run these on the node (`mira lab shell node`). The three fixes work in any order.
+Run these on the node (`docker exec -it clab-mira-storage-m8-troubleshooting-node bash`;
+on macOS add `--context colima-mira-lab` after `docker`). The three fixes work in any order.
 
 ## Task 1: Find what fills the log volume
 

@@ -7,7 +7,7 @@ topology:
   nodes:
     node:
       kind: linux
-      image: ghcr.io/mirastacklabs-ai/mira-storage-node:0.1.0
+      image: ghcr.io/mirastacklabs-ai/mira-storage-node:0.1.1
       image-pull-policy: IfNotPresent
       binds:
         - files:/opt/lab:ro

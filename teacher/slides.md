@@ -31,7 +31,8 @@
 
 ### 4. How the labs work
 
-- `mira lab start`, `mira lab shell node`
+- `mira lab start`, `docker exec -it clab-mira-storage-<lab id>-node bash`
+  (macOS: add `--context colima-mira-lab` after `docker`)
 - `mira lab check` reads live state
 - Two hints per check
 - Answers go in `/root/results`
@@ -131,7 +132,7 @@
 - Read each target from the link's directory
 - Compare inode numbers of the two ledgers
 
-> `cp` and many editors make a new inode.
+> A `cp` never shares the source's inode; many editors write a new one.
 
 ### 5. The fix
 

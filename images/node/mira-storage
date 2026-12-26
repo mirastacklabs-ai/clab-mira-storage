@@ -43,12 +43,28 @@ snapshot() {
 	echo "wrote $out"
 }
 
+# ms_disk returns an existing disk as it is, so refuse one that is faulted or of another size.
+disk_new() (
+	n=$(_ms_full "$1") || return 1
+	if dmsetup info "$n" >/dev/null 2>&1; then
+		dmsetup table "$n" | awk -v want="$2" '$3 != "linear" || $2 != want * 2048 {bad = 1} END {exit bad || NR != 1}' || {
+			ms_err "disk '$1' already exists and is not a healthy $2 MiB disk; remove it first: mira-storage disk rm $1"
+			return 1
+		}
+	fi
+	ms_disk "$1" "$2"
+)
+
 case ${1:-} in
 id) ms_id ;;
-list) ms_list ;;
+list)
+	out=$(ms_list) || exit 1
+	# no dm target type: it would name a lab's fault
+	[ -z "$out" ] || printf '%s\n' "$out" | awk '$1 == "dm" {$4 = "-"} {print}'
+	;;
 disk)
 	case ${2:-} in
-	new) [ "$#" = 4 ] || usage; ms_disk "$3" "$4" ;;
+	new) [ "$#" = 4 ] || usage; disk_new "$3" "$4" ;;
 	rm) [ "$#" = 3 ] || usage; ms_rm "$3" ;;
 	*) usage ;;
 	esac

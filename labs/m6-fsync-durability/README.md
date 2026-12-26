@@ -4,7 +4,8 @@ Level: L3. After a power cut the ledger had fewer entries than the clients were 
 
 ```sh
 mira lab start storage/m6
-mira lab shell node
+# macOS: add --context colima-mira-lab after docker
+docker exec -it clab-mira-storage-m6-fsync-durability-node bash
 ```
 
 ## Background

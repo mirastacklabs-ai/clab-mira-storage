@@ -39,6 +39,15 @@ e=$(ms_disk gone 16)
 [ -z "$(blkid -p -s TYPE -o value "$e")" ]
 mira-storage disk rm gone
 absent
+# disk new: the same healthy disk again, never a faulted one or another size
+e=$(mira-storage disk new twice 16)
+[ "$(mira-storage disk new twice 16)" = "$e" ]
+if mira-storage disk new twice 32; then exit 1; fi
+ms_retable twice "0 $(blockdev --getsz "$e") error" >/dev/null
+if mira-storage disk new twice 16; then exit 1; fi
+mira-storage list | grep twice | grep -q ' - '
+mira-storage disk rm twice
+absent
 # loop8 and up: losetup -f says "(lost)" while the node has no /dev node for the loop yet
 losetup() {
 	if [ "$*" = -f ]; then printf '%s (lost)\n' "$(command losetup -f)"; else command losetup "$@"; fi

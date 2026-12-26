@@ -1,6 +1,7 @@
 # M1 solution
 
-Run these on the node (`mira lab shell node`).
+Run these on the node (`docker exec -it clab-mira-storage-m1-block-devices-node bash`;
+on macOS add `--context colima-mira-lab` after `docker`).
 
 ## Task 1: Find the new disk
 

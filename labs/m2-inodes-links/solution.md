@@ -1,6 +1,7 @@
 # M2 solution
 
-Run these on the node (`mira lab shell node`). The release numbers and one of the broken links change per start.
+Run these on the node (`docker exec -it clab-mira-storage-m2-inodes-links-node bash`;
+on macOS add `--context colima-mira-lab` after `docker`). The release numbers and one of the broken links change per start.
 
 ## Task 1: Find the broken links
 

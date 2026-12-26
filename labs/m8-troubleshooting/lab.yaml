@@ -83,7 +83,7 @@ checks:
     hints:
       - "The SLO needs two minutes of good samples: `cat /run/m8/slo`."
       - |-
-        `/run/m8/slo.why` says what each bad sample failed: `commits`, `enospc` or `wait`. Once it stops growing, wait for `window_s` to reach 120 and the old bad samples to age out.
+        `/run/m8/slo.why` says what each bad sample failed: `commits`, `beat`, `enospc` or `wait`. Once it stops growing, wait for `window_s` to reach 120 and the old bad samples to age out.
   - id: t4-report
     task: t4
     desc: the incident report covers all three problems on a healthy server
