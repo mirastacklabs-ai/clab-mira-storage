@@ -4,7 +4,8 @@ Level: L3. Monitoring says the RAID on the file server is degraded. Nobody has l
 
 ```sh
 mira lab start storage/m7
-mira lab shell node
+# macOS: add --context colima-mira-lab after docker
+docker exec -it clab-mira-storage-m7-raid-node bash
 ```
 
 ## Background

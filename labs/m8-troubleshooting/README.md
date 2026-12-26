@@ -4,7 +4,8 @@ Level: L4, the incident. Three things you have met before are wrong at once, and
 
 ```sh
 mira lab start storage/m8
-mira lab shell node
+# macOS: add --context colima-mira-lab after docker
+docker exec -it clab-mira-storage-m8-troubleshooting-node bash
 ```
 
 > **Ticket.** The order database stalls for seconds at a time. Orders time out. Nothing was deployed. Restarting the
@@ -31,7 +32,8 @@ failed for lack of space) and `beat`.
 
 A monitor takes **one sample a second** from kernel counters. A sample is good when, in that second:
 
-- at least 5 transactions committed (`commits`: the database's position in `db.log` moved by 5 lines or more, with the data written to match, and its heartbeat advanced);
+- at least 5 transactions committed (`commits`: the database's position in `db.log` moved by 5 lines or more, with the data written to match);
+- the database finished at least one transaction attempt (`beat`: the heartbeat in `db.stat` advanced);
 - no write failed for lack of space (`enospc`);
 - the writes and flushes of the database device took at most 50 ms on average, from
   `/sys/block/<dm-N>/stat` (`wait`; judged whenever there was at least one).

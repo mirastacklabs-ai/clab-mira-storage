@@ -5,7 +5,8 @@ the report that reads `/srv/app/shared/ledger` shows stale data.
 
 ```sh
 mira lab start storage/m2
-mira lab shell node
+# macOS: add --context colima-mira-lab after docker
+docker exec -it clab-mira-storage-m2-inodes-links-node bash
 ```
 
 ## Background
@@ -18,8 +19,9 @@ prints the number and the **link count**, the number of names that point at it.
 
 A **hard link** (`ln A B`) is a second name for the same inode. Neither name is the original: both see the same data,
 and the data is freed only when the last name is gone. Hard links cannot cross filesystems, because inode numbers only
-mean something inside one. `cp` writes a new inode, and so do `sed -i` and many editors: they write a new file and put
-it in place of the old name, which silently breaks a hard link.
+mean something inside one. A copy made with `cp` is never the source's inode: a new name gets a new one, and an
+existing name keeps its own and has its data overwritten. `sed -i` and many editors write a new file and put it in place
+of the old name, which silently breaks a hard link.
 
 ### Symbolic links
 

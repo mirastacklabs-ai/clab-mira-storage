@@ -4,7 +4,8 @@ Level: L2. The log volume is almost full and growing, but `du` finds almost noth
 
 ```sh
 mira lab start storage/m4
-mira lab shell node
+# macOS: add --context colima-mira-lab after docker
+docker exec -it clab-mira-storage-m4-deleted-open-file-node bash
 ```
 
 ## Background

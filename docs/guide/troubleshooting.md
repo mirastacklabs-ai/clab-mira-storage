@@ -78,7 +78,7 @@ Every new storage lab node sweeps the devices of dead nodes when it starts, so s
 Without starting one, use a throwaway node:
 
 ```sh
-docker --context <context> run --rm --privileged ghcr.io/mirastacklabs-ai/mira-storage-node:0.1.0 \
+docker --context <context> run --rm --privileged ghcr.io/mirastacklabs-ai/mira-storage-node:0.1.1 \
   sh -c '. /usr/local/lib/mira-storage.sh; ms_sweep'
 ```
 

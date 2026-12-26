@@ -1,6 +1,7 @@
 # M5 solution
 
-Run these on the node (`mira lab shell node`).
+Run these on the node (`docker exec -it clab-mira-storage-m5-slow-io-node bash`;
+on macOS add `--context colima-mira-lab` after `docker`).
 
 ## Task 1: Find the slow device
 

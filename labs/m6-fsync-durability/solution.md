@@ -1,6 +1,7 @@
 # M6 solution
 
-Run these on the node (`mira lab shell node`).
+Run these on the node (`docker exec -it clab-mira-storage-m6-fsync-durability-node bash`;
+on macOS add `--context colima-mira-lab` after `docker`).
 
 ## Task 1: Show that saved entries get lost
 

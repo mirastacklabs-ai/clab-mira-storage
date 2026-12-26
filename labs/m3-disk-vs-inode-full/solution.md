@@ -1,6 +1,7 @@
 # M3 solution
 
-Run these on the node (`mira lab shell node`).
+Run these on the node (`docker exec -it clab-mira-storage-m3-disk-vs-inode-full-node bash`;
+on macOS add `--context colima-mira-lab` after `docker`).
 
 ## Task 1: Find why each volume refuses writes
 

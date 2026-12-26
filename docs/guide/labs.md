@@ -1,6 +1,8 @@
 # The labs
 
-Start a lab with `mira lab start storage/<alias>`, open its node with `mira lab shell node` and follow its task sheet.
+Start a lab with `mira lab start storage/<alias>`, open its node with
+`docker exec -it clab-mira-storage-<lab id>-node bash` (on macOS add `--context colima-mira-lab` after `docker`) and follow
+its task sheet.
 Each check has two hints: `mira lab hint --check <check-id>`.
 
 ## M1: Block devices and mounts

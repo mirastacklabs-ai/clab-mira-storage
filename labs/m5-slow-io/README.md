@@ -5,7 +5,8 @@ blames it.
 
 ```sh
 mira lab start storage/m5
-mira lab shell node
+# macOS: add --context colima-mira-lab after docker
+docker exec -it clab-mira-storage-m5-slow-io-node bash
 ```
 
 ## Background

@@ -1,6 +1,7 @@
 # M7 solution
 
-Run these on the node (`mira lab shell node`).
+Run these on the node (`docker exec -it clab-mira-storage-m7-raid-node bash`;
+on macOS add `--context colima-mira-lab` after `docker`).
 
 ## Task 1: Find the failed disk
 

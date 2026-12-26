@@ -1,6 +1,7 @@
 # M4 solution
 
-Run these on the node (`mira lab shell node`).
+Run these on the node (`docker exec -it clab-mira-storage-m4-deleted-open-file-node bash`;
+on macOS add `--context colima-mira-lab` after `docker`).
 
 ## Task 1: Find where the space went
 

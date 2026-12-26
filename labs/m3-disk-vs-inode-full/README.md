@@ -5,7 +5,8 @@ Level: L2. The app on this machine stores small files on two volumes. Its writes
 
 ```sh
 mira lab start storage/m3
-mira lab shell node
+# macOS: add --context colima-mira-lab after docker
+docker exec -it clab-mira-storage-m3-disk-vs-inode-full-node bash
 ```
 
 ## Background

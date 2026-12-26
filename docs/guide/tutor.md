@@ -106,7 +106,7 @@ counter is shared with the tutor and the CLI:
 
 - the course page lists the eight labs with their summaries;
 - the lab page shows each task's text, each check with its result and the reason it failed, and a Hint button;
-- the topology pane says that telemetry is off: this course has no dashboards in v0.1.0.
+- the topology pane says that telemetry is off: this course has no dashboards yet.
 
 ## Privacy
 
